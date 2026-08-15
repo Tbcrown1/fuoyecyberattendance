@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Federal University Oye-Ekiti Cyber Attendance System">
+  <meta name="theme-color" content="#eef2f7">
+  <title>FEDERAL UNIVERSITY OYE - EKITI CYBER ATTENDANCE</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+
+
+<div class="box">
+  <h3>FEDERAL UNIVERSITY OYE - EKITI CYBER ATTENDANCE</h3>
+
+  <p>⏱ Time Left: <span id="timer">05:00</span></p>
+  <p id="sessionStatus" aria-live="polite"></p>
+
+  <input id="name" placeholder="Full Name">
+  <input id="matric" placeholder="Matric Number">
+  <input id="department" placeholder="Department">
+  <input id="faculty" placeholder="Faculty">
+  <input id="course" placeholder="Course Code">
+
+  <button id="btn" type="button">Mark Attendance</button>
+
+  <button id="adminSessionBtn" type="button">Toggle ON Attendance</button>
+  <button id="viewDashboardBtn" type="button">View Attendance</button>
+
+  <p id="status"></p>
+</div>
+
+<!-- LOGIN -->
+<div id="loginBox" style="display:none;" class="box">
+  <h3>Administrator Login</h3>
+  <input id="adminEmail" type="email" placeholder="Admin Email" autocomplete="username">
+  <input id="adminPass" type="password" placeholder="Password" autocomplete="current-password">
+  <button id="adminLoginBtn" type="button">Enter</button>
+  <p id="loginMsg"></p>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard" style="display:none;">
+  <h3>📊 Attendance Dashboard</h3>
+
+  <p>Total Students: <span id="count">0</span></p>
+
+  <!-- EXPORTS -->
+  <button id="exportPdfBtn" type="button" style="background:#3498db;">
+    📄 Export Attendance PDF
+  </button>
+  <button id="exportExcelBtn" type="button" style="background:#16a085;">
+    📊 Export Attendance Excel
+  </button>
+
+  <!-- DELETE ALL -->
+  <button id="deleteAllBtn" type="button" style="background:red;">
+    🗑 Delete All Attendance
+  </button>
+
+  <input id="search" placeholder="Search by Matric" autocomplete="off">
+
+  <table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Matric</th>
+        <th>Dept</th>
+        <th>Course</th>
+        <th>Time</th>
+        <th>Delete</th>
+      </tr>
+    </thead>
+    <tbody id="data"></tbody>
+  </table>
+</div>
+
+
+
+
+
+
+<footer>
+  ©️ CYBER ENGINE 2027
+</footer>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

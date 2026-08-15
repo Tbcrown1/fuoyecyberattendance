@@ -1,0 +1,328 @@
+import {
+  auth, db, functions, signInWithEmailAndPassword, signOut, httpsCallable,
+  collection, onSnapshot
+} from "./firebase.js";
+import { normalizeMatric } from "./utils.js";
+
+let unsubscribeAttendance = null;
+let allData = [];
+
+const $ = id => document.getElementById(id);
+
+export function initAdmin() {
+  $("adminLoginBtn").addEventListener("click", login);
+  $("viewDashboardBtn").addEventListener("click", () => {
+    $("loginBox").style.display = "block";
+  });
+  $("adminSessionBtn").addEventListener("click", async () => {
+    if (!auth.currentUser) {
+      $("loginBox").style.display = "block";
+      return;
+    }
+    try {
+      await verifyAdmin();
+      await resetSession();
+    } catch {
+      $("loginBox").style.display = "block";
+    }
+  });
+  $("deleteAllBtn").addEventListener("click", deleteAllRecords);
+  $("exportPdfBtn").addEventListener("click", exportPDF);
+  $("exportExcelBtn").addEventListener("click", exportExcel);
+  $("search").addEventListener("input", searchData);
+  $("dashboard").addEventListener("click", event => {
+    const id = event.target?.dataset?.deleteId;
+    if (id) deleteRecord(id);
+  });
+}
+
+async function login() {
+  const email = $("adminEmail").value.trim();
+  const password = $("adminPass").value;
+
+  if (!email || !password) {
+    $("loginMsg").textContent = "Enter admin email and password.";
+    return;
+  }
+
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+    await verifyAdmin();
+
+    $("loginBox").style.display = "none";
+    $("dashboard").style.display = "block";
+    $("loginMsg").textContent = "";
+    loadData();
+  } catch (error) {
+    console.error(error);
+    await signOut(auth).catch(() => {});
+    $("loginMsg").textContent = "ACCESS DENIED";
+  }
+}
+
+async function verifyAdmin() {
+  await httpsCallable(functions, "getAdminStatus")({});
+}
+
+async function resetSession() {
+  try {
+    const result = await httpsCallable(functions, "resetAttendanceSession")({
+      durationSeconds: 300
+    });
+    alert(result.data?.message || "ATTENDANCE SYSTEM ACTIVATED");
+  } catch (error) {
+    console.error(error);
+    alert(error?.message || "Unable to activate attendance.");
+  }
+}
+
+function loadData() {
+  unsubscribeAttendance?.();
+
+  const q = collection(db, "attendance");
+
+  unsubscribeAttendance = onSnapshot(q, snapshot => {
+    allData = snapshot.docs.map(docSnap => ({
+      id: docSnap.id,
+      ...docSnap.data()
+    }));
+    renderGrouped(allData);
+  }, error => {
+    console.error(error);
+    $("loginMsg").textContent = "Unable to load attendance.";
+  });
+}
+
+function groupAndSort(records) {
+  const groups = new Map();
+
+  for (const record of records) {
+    const matric = normalizeMatric(record.matric);
+
+    if (!groups.has(matric)) {
+      groups.set(matric, {
+        matric,
+        name: record.name || "",
+        department: record.department || "",
+        faculty: record.faculty || "",
+        records: []
+      });
+    }
+
+    groups.get(matric).records.push(record);
+  }
+
+  return [...groups.values()]
+    .sort((a, b) => a.matric.localeCompare(b.matric));
+}
+
+function renderGrouped(records) {
+  const table = $("data");
+  table.replaceChildren();
+
+  const groups = groupAndSort(records);
+  let count = 0;
+
+  for (const student of groups) {
+    student.records.sort((a, b) =>
+      String(a.courseNormalized || a.course).localeCompare(
+        String(b.courseNormalized || b.course)
+      )
+    );
+
+    student.records.forEach((record, recordIndex) => {
+      count++;
+
+      const tr = document.createElement("tr");
+
+      if (recordIndex === 0) {
+        const nameTd = document.createElement("td");
+        nameTd.textContent = student.name;
+        nameTd.rowSpan = student.records.length;
+        tr.appendChild(nameTd);
+
+        const matricTd = document.createElement("td");
+        matricTd.textContent = student.matric;
+        matricTd.rowSpan = student.records.length;
+        tr.appendChild(matricTd);
+
+        const departmentTd = document.createElement("td");
+        departmentTd.textContent = student.department;
+        departmentTd.rowSpan = student.records.length;
+        tr.appendChild(departmentTd);
+      }
+
+      const courseTd = document.createElement("td");
+      courseTd.textContent = record.course || "";
+      tr.appendChild(courseTd);
+
+      const timeTd = document.createElement("td");
+      timeTd.textContent = record.time || "";
+      tr.appendChild(timeTd);
+
+      const actionTd = document.createElement("td");
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.textContent = "X";
+      deleteButton.dataset.deleteId = record.id;
+      deleteButton.style.background = "#e74c3c";
+      actionTd.appendChild(deleteButton);
+      tr.appendChild(actionTd);
+
+      table.appendChild(tr);
+    });
+  }
+
+  $("count").textContent = count;
+}
+
+function searchData() {
+  const value = normalizeMatric($("search").value);
+  if (!value) return renderGrouped(allData);
+
+  renderGrouped(
+    allData.filter(record =>
+      normalizeMatric(record.matric).includes(value)
+    )
+  );
+}
+
+async function deleteRecord(id) {
+  if (!confirm("Delete this attendance record?")) return;
+
+  try {
+    await httpsCallable(functions, "deleteAttendance")({
+      attendanceId: id
+    });
+  } catch (error) {
+    console.error(error);
+    alert(error?.message || "Unable to delete attendance.");
+  }
+}
+
+async function deleteAllRecords() {
+  if (!allData.length) {
+    alert("No attendance records available.");
+    return;
+  }
+
+  const confirmed = confirm(
+    `Are you sure you want to delete ALL ${allData.length} attendance records?`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const result = await httpsCallable(functions, "deleteAllAttendance")({});
+    alert(
+      `${result.data?.deletedCount ?? 0} attendance record(s) deleted successfully.`
+    );
+  } catch (error) {
+    console.error(error);
+    alert(error?.message || "Unable to delete all attendance records.");
+  }
+}
+
+function getExportRows() {
+  return allData
+    .slice()
+    .sort((a, b) =>
+      normalizeMatric(a.matric).localeCompare(normalizeMatric(b.matric)) ||
+      String(a.courseNormalized || a.course)
+        .localeCompare(String(b.courseNormalized || b.course))
+    );
+}
+
+function loadScriptOnce(src, id) {
+  return new Promise((resolve, reject) => {
+    if (document.getElementById(id)) {
+      document.getElementById(id).addEventListener("load", () => resolve(), { once: true });
+      if (window.XLSX || window.jspdf) resolve();
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
+async function exportExcel() {
+  if (!allData.length) {
+    alert("No attendance data available");
+    return;
+  }
+
+  try {
+    await loadScriptOnce(
+      "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
+      "sheetjs-library"
+    );
+
+    const rows = getExportRows().map((record, index) => ({
+      No: index + 1,
+      "Full Name": record.name,
+      "Matric Number": normalizeMatric(record.matric),
+      Department: record.department,
+      Faculty: record.faculty,
+      "Course Code": record.course,
+      Time: record.time,
+      Latitude: record.latitude,
+      Longitude: record.longitude
+    }));
+
+    const workbook = XLSX.utils.book_new();
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Attendance");
+    XLSX.writeFile(workbook, "FUOYE_Attendance_Report.xlsx");
+  } catch (error) {
+    console.error(error);
+    alert("Unable to export Excel report.");
+  }
+}
+
+async function exportPDF() {
+  if (!allData.length) {
+    alert("No attendance data available");
+    return;
+  }
+
+  try {
+    await loadScriptOnce(
+      "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
+      "jspdf-library"
+    );
+
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF();
+    let y = 10;
+
+    pdf.setFontSize(14);
+    pdf.text("FEDERAL UNIVERSITY OYE - EKITI", 10, y);
+    y += 8;
+    pdf.text("CYBER ATTENDANCE REPORT", 10, y);
+    y += 10;
+
+    for (const record of getExportRows()) {
+      const line = `${normalizeMatric(record.matric)} | ${record.name} | ${record.department} | ${record.course} | ${record.time}`;
+      const wrapped = pdf.splitTextToSize(line, 185);
+
+      if (y > 270) {
+        pdf.addPage();
+        y = 10;
+      }
+
+      pdf.setFontSize(9);
+      pdf.text(wrapped, 10, y);
+      y += 5 * wrapped.length;
+    }
+
+    pdf.save("FUOYE_Attendance_Report.pdf");
+  } catch (error) {
+    console.error(error);
+    alert("Unable to export PDF report.");
+  }
+}

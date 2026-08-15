@@ -1,0 +1,13 @@
+{
+  "name": "fuoye-cyber-attendance",
+  "private": true,
+  "scripts": {
+    "functions:install": "npm --prefix functions install",
+    "functions:build": "npm --prefix functions run build",
+    "firebase:deploy": "firebase deploy --only functions,firestore",
+    "firebase:emulators": "firebase emulators:start --only functions,firestore"
+  },
+  "devDependencies": {
+    "firebase-tools": "latest"
+  }
+}
