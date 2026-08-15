@@ -1,23 +1,44 @@
 import { httpsCallable, functions } from "./firebase.js";
 import { initAdmin } from "./admin.js";
-import { subscribeToAttendanceSession, getSession, isSessionActive, startTimer } from "./session.js";
 import {
-  normalizeName, normalizeMatric, normalizeDepartment,
-  normalizeFaculty, normalizeCourse, getDeviceId, withinSchoolRadius
+  subscribeToAttendanceSession,
+  getSession,
+  isSessionActive,
+  startTimer
+} from "./session.js";
+
+import {
+  normalizeName,
+  normalizeMatric,
+  normalizeDepartment,
+  normalizeFaculty,
+  normalizeCourse,
+  getDeviceId,
+  withinSchoolRadius
 } from "./utils.js";
 
 const $ = id => document.getElementById(id);
+
+const form = $("attendanceForm");
 const btn = $("btn");
 const status = $("status");
 const timer = $("timer");
 const sessionStatus = $("sessionStatus");
 
+const reviewBox = $("reviewBox");
+const reviewStatus = $("reviewStatus");
+const finalSubmitBtn = $("finalSubmitBtn");
+const editAttendanceBtn = $("editAttendanceBtn");
+
 let session = null;
+let pendingAttendance = null;
+let submissionInProgress = false;
 
 function setInputsEnabled(enabled) {
   ["name", "matric", "department", "faculty", "course"].forEach(id => {
     $(id).disabled = !enabled;
   });
+
   btn.disabled = !enabled;
 }
 
@@ -32,6 +53,11 @@ function updateSessionUI(next) {
     sessionStatus.textContent = "❌ ATTENDANCE IS CLOSED";
     sessionStatus.style.color = "red";
     setInputsEnabled(false);
+
+    if (reviewBox.style.display !== "none") {
+      reviewBox.style.display = "none";
+      pendingAttendance = null;
+    }
   }
 }
 
@@ -50,65 +76,194 @@ function getPosition() {
   });
 }
 
-async function markAttendance() {
+function generateRequestId() {
+  if (crypto?.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function collectAttendanceDetails() {
+  return {
+    name: normalizeName($("name").value),
+    matric: normalizeMatric($("matric").value),
+    department: normalizeDepartment($("department").value),
+    faculty: normalizeFaculty($("faculty").value),
+    course: normalizeCourse($("course").value)
+  };
+}
+
+function validateDetails(details) {
+  if (
+    !details.name ||
+    !details.matric ||
+    !details.department ||
+    !details.faculty ||
+    !details.course
+  ) {
+    return "Please fill in all attendance fields.";
+  }
+
+  return null;
+}
+
+function showReview(details) {
+  $("reviewName").textContent = details.name;
+  $("reviewMatric").textContent = details.matric;
+  $("reviewDepartment").textContent = details.department;
+  $("reviewFaculty").textContent = details.faculty;
+  $("reviewCourse").textContent = details.course;
+
+  reviewStatus.textContent = "";
+
+  reviewBox.style.display = "block";
+
+  reviewBox.scrollIntoView({
+    behavior: "smooth",
+    block: "center"
+  });
+}
+
+function hideReview() {
+  reviewBox.style.display = "none";
+  reviewStatus.textContent = "";
+}
+
+function showSuccessPopup() {
+  const popup = $("successPopup");
+
+  popup.classList.add("show");
+  popup.setAttribute("aria-hidden", "false");
+
+  window.setTimeout(() => {
+    popup.classList.remove("show");
+    popup.setAttribute("aria-hidden", "true");
+  }, 2200);
+}
+
+async function reviewAttendance(event) {
+  event.preventDefault();
+
+  if (submissionInProgress) return;
+
   if (!getSession() || !isSessionActive()) {
-    status.textContent = "❌ LINK EXPIRED";
+    status.textContent = "❌ ATTENDANCE SESSION HAS EXPIRED";
     return;
   }
 
-  const name = normalizeName($("name").value);
-  const matric = normalizeMatric($("matric").value);
-  const department = normalizeDepartment($("department").value);
-  const faculty = normalizeFaculty($("faculty").value);
-  const course = normalizeCourse($("course").value);
+  const details = collectAttendanceDetails();
+  const validationError = validateDetails(details);
 
-  if (!name || !matric || !department || !faculty || !course) {
-    alert("Fill all fields");
+  if (validationError) {
+    status.textContent = `❌ ${validationError}`;
     return;
   }
 
-  btn.disabled = true;
-  status.textContent = "Checking location...";
+  pendingAttendance = {
+    ...details,
+    requestId: generateRequestId()
+  };
+
+  status.textContent = "";
+  showReview(details);
+}
+
+function editAttendance() {
+  hideReview();
+
+  status.textContent = "You can edit your information before submitting.";
+
+  $("name").focus();
+}
+
+async function finalSubmit() {
+  if (submissionInProgress) return;
+
+  if (!pendingAttendance) {
+    reviewStatus.textContent = "Please review your information first.";
+    return;
+  }
+
+  if (!getSession() || !isSessionActive()) {
+    reviewStatus.textContent = "❌ Attendance session has expired.";
+    return;
+  }
+
+  submissionInProgress = true;
+
+  finalSubmitBtn.disabled = true;
+  editAttendanceBtn.disabled = true;
+
+  reviewStatus.textContent = "Checking your location...";
 
   try {
     const position = await getPosition();
+
     const latitude = position.coords.latitude;
     const longitude = position.coords.longitude;
 
-    // Fast client-side pre-check. The server repeats this check authoritatively.
+    // Fast client-side check.
+    // The server performs the authoritative check again.
     if (!withinSchoolRadius(latitude, longitude)) {
-      status.textContent = "❌ Outside School Range";
+      reviewStatus.textContent = "❌ You are outside the FUOYE attendance range.";
       return;
     }
 
-    status.textContent = "Submitting attendance...";
+    reviewStatus.textContent = "Submitting attendance securely...";
 
     const submit = httpsCallable(functions, "submitAttendance");
+
     const result = await submit({
-      name,
-      matric,
-      department,
-      faculty,
-      course,
+      name: pendingAttendance.name,
+      matric: pendingAttendance.matric,
+      department: pendingAttendance.department,
+      faculty: pendingAttendance.faculty,
+      course: pendingAttendance.course,
       latitude,
       longitude,
-      deviceId: getDeviceId()
+      deviceId: getDeviceId(),
+      requestId: pendingAttendance.requestId
     });
 
-    status.textContent = "✅ Attendance Recorded Successfully";
-    alert(result.data?.message || "ATTENDANCE SUBMITTED SUCCESSFULLY");
+    reviewStatus.textContent = "";
+
+    showSuccessPopup();
+
+    status.textContent =
+      result.data?.message || "ATTENDANCE SUBMITTED SUCCESSFULLY";
 
     ["name", "matric", "department", "faculty", "course"]
-      .forEach(id => $(id).value = "");
+      .forEach(id => {
+        $(id).value = "";
+      });
+
+    hideReview();
+    pendingAttendance = null;
+
   } catch (error) {
     console.error(error);
-    status.textContent = `❌ ${error?.message || "Unable to submit attendance."}`;
+
+    const message =
+      error?.message ||
+      "Unable to submit attendance. Please try again.";
+
+    reviewStatus.textContent = `❌ ${message}`;
   } finally {
-    if (isSessionActive()) btn.disabled = false;
+    submissionInProgress = false;
+
+    editAttendanceBtn.disabled = false;
+
+    if (isSessionActive()) {
+      finalSubmitBtn.disabled = false;
+    }
   }
 }
 
-btn.addEventListener("click", markAttendance);
+form.addEventListener("submit", reviewAttendance);
+editAttendanceBtn.addEventListener("click", editAttendance);
+finalSubmitBtn.addEventListener("click", finalSubmit);
+
 initAdmin();
 
 subscribeToAttendanceSession(next => {

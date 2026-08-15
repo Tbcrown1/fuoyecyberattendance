@@ -10,33 +10,69 @@
 </head>
 <body>
 
-
 <div class="box">
   <h3>FEDERAL UNIVERSITY OYE - EKITI CYBER ATTENDANCE</h3>
 
   <p>⏱ Time Left: <span id="timer">05:00</span></p>
   <p id="sessionStatus" aria-live="polite"></p>
 
-  <input id="name" placeholder="Full Name">
-  <input id="matric" placeholder="Matric Number">
-  <input id="department" placeholder="Department">
-  <input id="faculty" placeholder="Faculty">
-  <input id="course" placeholder="Course Code">
+  <form id="attendanceForm" novalidate>
+    <input id="name" placeholder="Full Name" autocomplete="name">
+    <input id="matric" placeholder="Matric Number" autocomplete="off">
+    <input id="department" placeholder="Department" autocomplete="organization">
+    <input id="faculty" placeholder="Faculty" autocomplete="organization">
+    <input id="course" placeholder="Course Code" autocomplete="off">
 
-  <button id="btn" type="button">Mark Attendance</button>
+    <button id="btn" type="submit">Review Attendance</button>
+  </form>
 
   <button id="adminSessionBtn" type="button">Toggle ON Attendance</button>
   <button id="viewDashboardBtn" type="button">View Attendance</button>
 
-  <p id="status"></p>
+  <p id="status" aria-live="polite"></p>
+</div>
+
+<!-- REVIEW -->
+<div id="reviewBox" style="display:none;" class="box">
+  <h3>Review Attendance</h3>
+
+  <p>Please confirm that the information below is correct before submitting.</p>
+
+  <div class="review-card">
+    <div><strong>Full Name</strong><span id="reviewName"></span></div>
+    <div><strong>Matric Number</strong><span id="reviewMatric"></span></div>
+    <div><strong>Department</strong><span id="reviewDepartment"></span></div>
+    <div><strong>Faculty</strong><span id="reviewFaculty"></span></div>
+    <div><strong>Course Code</strong><span id="reviewCourse"></span></div>
+  </div>
+
+  <button id="editAttendanceBtn" type="button" class="secondary-btn">
+    Edit Information
+  </button>
+
+  <button id="finalSubmitBtn" type="button">
+    Submit Attendance
+  </button>
+
+  <p id="reviewStatus" aria-live="polite"></p>
 </div>
 
 <!-- LOGIN -->
 <div id="loginBox" style="display:none;" class="box">
   <h3>Administrator Login</h3>
-  <input id="adminEmail" type="email" placeholder="Admin Email" autocomplete="username">
-  <input id="adminPass" type="password" placeholder="Password" autocomplete="current-password">
+
+  <input id="adminEmail"
+         type="email"
+         placeholder="Admin Email"
+         autocomplete="username">
+
+  <input id="adminPass"
+         type="password"
+         placeholder="Password"
+         autocomplete="current-password">
+
   <button id="adminLoginBtn" type="button">Enter</button>
+
   <p id="loginMsg"></p>
 </div>
 
@@ -46,15 +82,14 @@
 
   <p>Total Students: <span id="count">0</span></p>
 
-  <!-- EXPORTS -->
   <button id="exportPdfBtn" type="button" style="background:#3498db;">
     📄 Export Attendance PDF
   </button>
+
   <button id="exportExcelBtn" type="button" style="background:#16a085;">
     📊 Export Attendance Excel
   </button>
 
-  <!-- DELETE ALL -->
   <button id="deleteAllBtn" type="button" style="background:red;">
     🗑 Delete All Attendance
   </button>
@@ -76,14 +111,19 @@
   </table>
 </div>
 
-
-
-
-
+<!-- SUCCESS POPUP -->
+<div id="successPopup" class="popup-overlay" aria-hidden="true">
+  <div class="success-popup" role="status" aria-live="polite">
+    <div class="success-icon">✓</div>
+    <h3>Attendance Successful</h3>
+    <p>Your attendance has been recorded successfully.</p>
+  </div>
+</div>
 
 <footer>
   ©️ CYBER ENGINE 2027
 </footer>
+
 <script type="module" src="./js/app.js"></script>
 </body>
 </html>
