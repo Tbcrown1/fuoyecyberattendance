@@ -129,6 +129,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   const faculty = required(data.faculty, "Faculty");
   const course = required(data.course, "Course code", 50);
   const deviceId = required(data.deviceId, "Device ID", 200);
+  const requestId = required(data.requestId, "Request ID", 100);
 
   const latitude = Number(data.latitude);
   const longitude = Number(data.longitude);
@@ -168,8 +169,19 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     `${dayKey}__${matric}__${course}`.replace(/[^A-Z0-9_:-]/g, "_");
 
   const attendanceRef = db.doc(`attendance/${attendanceId}`);
+  const requestRef = db.doc(`attendanceRequests/${requestId}`);
 
   await db.runTransaction(async transaction => {
+    // The request ID makes retries from the same submission idempotent.
+    const requestSnapshot = await transaction.get(requestRef);
+
+    if (requestSnapshot.exists) {
+      throw new HttpsError(
+        "already-exists",
+        "This attendance submission has already been processed."
+      );
+    }
+
     // Every read is completed before writes for a valid Firestore transaction.
     const existing = await transaction.get(attendanceRef);
 
@@ -217,6 +229,16 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       }
     }
 
+    transaction.set(requestRef, {
+      requestId,
+      attendanceId,
+      matricNormalized: matric,
+      courseNormalized: course,
+      sessionId: session.sessionId,
+      dayKey,
+      createdAt: FieldValue.serverTimestamp()
+    });
+
     transaction.set(attendanceRef, {
       name,
       matric,
@@ -228,6 +250,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       latitude,
       longitude,
       deviceId,
+      requestId,
       sessionId: session.sessionId,
       dayKey,
       createdAt: FieldValue.serverTimestamp(),
