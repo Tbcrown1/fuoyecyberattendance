@@ -16,7 +16,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
-const functions = getFunctions(app);
+const functions = getFunctions(app, "europe-west1");
 
 // Set this after registering the web app with Firebase App Check.
 // The site key is public; never put an App Check secret key here.
