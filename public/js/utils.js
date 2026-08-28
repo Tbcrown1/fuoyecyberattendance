@@ -3,7 +3,8 @@ export const SCHOOL_RADIUS_METERS = 200;
 export const SCHOOL_LOCATIONS = [
   { lat: 7.7762796, lon: 5.3143227 },
   { lat: 7.7769051, lon: 5.3140270 },
-  { lat: 7.7761371, lon: 5.3119554 }
+  { lat: 7.7761371, lon: 5.3119554 },
+  { lat: 7.916858, lon: 5.324075 }
 ];
 
 export function normalizeText(value) {
