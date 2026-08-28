@@ -215,13 +215,13 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
 
     const matricSnapshot = await transaction.get(matricQuery);
 
-    for (const record of matricSnapshot.docs) {
-      const old = record.data();
+    if (matricSnapshot.docs.length > 0) {
+      const established = matricSnapshot.docs[0].data();
 
       if (
-        normalize(old.name) !== name ||
-        normalize(old.department) !== department ||
-        normalize(old.faculty) !== faculty
+        normalize(established.name) !== name ||
+        normalize(established.department) !== department ||
+        normalize(established.faculty) !== faculty
       ) {
         throw new HttpsError(
           "failed-precondition",
