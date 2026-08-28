@@ -20,7 +20,7 @@ const functions = getFunctions(app);
 
 // Set this after registering the web app with Firebase App Check.
 // The site key is public; never put an App Check secret key here.
-const RECAPTCHA_ENTERPRISE_SITE_KEY = "REPLACE_WITH_RECAPTCHA_ENTERPRISE_SITE_KEY";
+const RECAPTCHA_ENTERPRISE_SITE_KEY = "6LcBH50tAAAAAEnQmHj08sI6L2Tro71GiP6_JGcp";
 
 if (!RECAPTCHA_ENTERPRISE_SITE_KEY.startsWith("REPLACE_")) {
   initializeAppCheck(app, {
