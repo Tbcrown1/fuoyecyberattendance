@@ -221,7 +221,7 @@ async function finalSubmit() {
 
     reviewStatus.textContent = "";
 
-    showSuccessPopup();
+    if (!result.data?.duplicate) showSuccessPopup();
 
     status.textContent =
       result.data?.message || "ATTENDANCE SUBMITTED SUCCESSFULLY";
