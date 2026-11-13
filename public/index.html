@@ -6,7 +6,7 @@
   <meta name="description" content="Federal University Oye-Ekiti Cyber Attendance System">
   <meta name="theme-color" content="#eef2f7">
   <title>FEDERAL UNIVERSITY OYE - EKITI CYBER ATTENDANCE</title>
-  <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/style.css">\n  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 </head>
 <body>
 
@@ -15,6 +15,11 @@
 
   <p>⏱ Time Left: <span id="timer">05:00</span></p>
   <p id="sessionStatus" aria-live="polite"></p>
+  <div id="attendanceQr" class="qr-panel">
+    <p><strong>Scan to open attendance</strong></p>
+    <div id="attendanceQrCode" aria-label="QR code for attendance access"></div>
+    <small id="attendanceQrUrl"></small>
+  </div>
 
   <form id="attendanceForm" novalidate>
     <input id="name" placeholder="Full Name" autocomplete="name">
@@ -27,7 +32,27 @@
   </form>
 
   <button id="adminSessionBtn" type="button">Toggle ON Attendance</button>
-  <button id="viewDashboardBtn" type="button">View Attendance</button>
+  <button id="viewDashboardBtn" type="button">View Attendance</button>\n  <section id="adminControls" class="box" style="display:none;">
+    <h3>Attendance Controls</h3>
+    <label for="attendanceDuration">Attendance duration</label>
+    <select id="attendanceDuration">
+      <option value="2">2 minutes</option><option value="3">3 minutes</option>
+      <option value="4">4 minutes</option><option value="5" selected>5 minutes</option>
+      <option value="6">6 minutes</option><option value="7">7 minutes</option>
+      <option value="8">8 minutes</option><option value="9">9 minutes</option>
+      <option value="10">10 minutes</option>
+    </select>
+    <button id="deployTimerBtn" type="button">Deploy Attendance Timer</button>
+    <hr>
+    <h3>Lecture Location</h3>
+    <input id="locationLabel" placeholder="Lecture room / location name">
+    <input id="locationLat" type="number" step="any" placeholder="Latitude">
+    <input id="locationLon" type="number" step="any" placeholder="Longitude">
+    <input id="locationRadius" type="number" min="10" max="5000" value="200" placeholder="Radius in metres">
+    <button id="saveLocationBtn" type="button">Save Lecture Location</button>
+    <p>Location changes apply to the next attendance session you deploy.</p>
+  </section>
+
 
   <p id="status" aria-live="polite"></p>
 </div>
