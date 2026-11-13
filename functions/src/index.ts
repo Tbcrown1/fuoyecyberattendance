@@ -227,7 +227,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   // in different matric/course values with the same underscore.
   const attendanceId = `${dayKey}__${encodeURIComponent(matric)}__${encodeURIComponent(course)}`;
   const attendanceRef = db.doc(`attendance/${attendanceId}`);
-  const requestRef = db.doc(`attendanceRequests/${requestId}`);
+  const requestRef = db.doc(`attendanceRequests/${encodeURIComponent(requestId)}`);
 
   const outcome = await db.runTransaction(async transaction => {
     const requestSnapshot = await transaction.get(requestRef);
