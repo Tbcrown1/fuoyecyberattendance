@@ -111,10 +111,32 @@ async function saveLocation() {
     const result = await httpsCallable(functions, "updateAttendanceLocation")({
       lat, lon, radiusMeters, label
     });
+    await loadLocationSettings();
     alert(result.data?.message || "Attendance location saved.");
   } catch (error) {
     console.error(error);
     alert(error?.message || "Unable to save attendance location.");
+  }
+}
+
+async function loadLocationSettings() {
+  try {
+    await verifyAdmin();
+    const result = await httpsCallable(functions, "getAttendanceAdminSettings")({});
+    const location = result.data?.location;
+    if (!location) {
+      $("locationStatus").textContent = "No saved lecture location yet. Enter coordinates or capture the current location.";
+      return;
+    }
+    $("locationLat").value = location.lat;
+    $("locationLon").value = location.lon;
+    $("locationRadius").value = location.radiusMeters;
+    $("locationLabel").value = location.label || "Lecture location";
+    $("locationStatus").textContent =
+      `Saved location: ${location.label || "Lecture location"} · radius ${location.radiusMeters} m`;
+  } catch (error) {
+    console.error("Unable to load saved lecture location:", error);
+    $("locationStatus").textContent = "Unable to load saved location. Check administrator access and try again.";
   }
 }
 
