@@ -30,6 +30,7 @@ export function initAdmin() {
   $("deleteAllBtn").addEventListener("click", deleteAllRecords);
   $("deployTimerBtn").addEventListener("click", deployConfiguredSession);
   $("saveLocationBtn").addEventListener("click", saveLocation);
+  $("captureLocationBtn").addEventListener("click", captureLocation);
   $("exportPdfBtn").addEventListener("click", exportPDF);
   $("exportExcelBtn").addEventListener("click", exportExcel);
   $("search").addEventListener("input", searchData);
@@ -77,6 +78,27 @@ async function deployConfiguredSession() {
     console.error(error);
     alert(error?.message || "Unable to activate attendance.");
   }
+}
+
+function captureLocation() {
+  if (!navigator.geolocation) {
+    alert("Location services are not supported by this browser.");
+    return;
+  }
+  $("captureLocationBtn").disabled = true;
+  $("captureLocationBtn").textContent = "Getting location...";
+  navigator.geolocation.getCurrentPosition(position => {
+    $("locationLat").value = position.coords.latitude.toFixed(7);
+    $("locationLon").value = position.coords.longitude.toFixed(7);
+    $("locationLabel").value = $("locationLabel").value || "Current lecture location";
+    $("captureLocationBtn").disabled = false;
+    $("captureLocationBtn").textContent = "Use My Current Location";
+    alert(`Location captured. Estimated GPS accuracy: ${Math.round(position.coords.accuracy)} metres.`);
+  }, error => {
+    $("captureLocationBtn").disabled = false;
+    $("captureLocationBtn").textContent = "Use My Current Location";
+    alert(error.message || "Unable to get your current location.");
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
 
 async function saveLocation() {
