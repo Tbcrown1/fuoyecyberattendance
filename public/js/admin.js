@@ -27,6 +27,8 @@ export function initAdmin() {
     }
   });
   $("deleteAllBtn").addEventListener("click", deleteAllRecords);
+  $("deployTimerBtn").addEventListener("click", deployConfiguredSession);
+  $("saveLocationBtn").addEventListener("click", saveLocation);
   $("exportPdfBtn").addEventListener("click", exportPDF);
   $("exportExcelBtn").addEventListener("click", exportExcel);
   $("search").addEventListener("input", searchData);
