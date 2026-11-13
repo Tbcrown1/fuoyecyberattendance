@@ -70,6 +70,29 @@ export const getAdminStatus = onCall({ enforceAppCheck: true }, async request =>
   return { admin: true };
 });
 
+// The browser uses this server timestamp to keep the countdown correct even
+// when a student's device clock is inaccurate.
+export const getAttendanceClock = onCall({ enforceAppCheck: true }, async () => {
+  return { serverNow: Timestamp.now().toMillis() };
+});
+
+// Lecture coordinates are private to verified administrators.
+export const getAttendanceAdminSettings = onCall({ enforceAppCheck: true }, async request => {
+  await adminOnly(request.auth?.uid);
+  const snapshot = await db.doc("system/attendanceLocation").get();
+  if (!snapshot.exists) return { location: null };
+  const location = snapshot.data()!;
+  return {
+    location: {
+      lat: location.lat,
+      lon: location.lon,
+      radiusMeters: location.radiusMeters,
+      label: location.label ?? "Lecture location",
+      updatedAt: location.updatedAt?.toMillis?.() ?? null
+    }
+  };
+});
+
 export const updateAttendanceLocation = onCall({ enforceAppCheck: true }, async request => {
   await adminOnly(request.auth?.uid);
   const lat = Number(request.data?.lat);
@@ -200,7 +223,9 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   }
 
   const dayKey = nigeriaDayKey(new Date());
-  const attendanceId = `${dayKey}__${matric}__${course}`.replace(/[^A-Z0-9_:-]/g, "_");
+  // Length-prefixed components avoid collisions caused by replacing punctuation
+  // in different matric/course values with the same underscore.
+  const attendanceId = `${dayKey}__${matric.length}:${matric}__${course.length}:${course}`;
   const attendanceRef = db.doc(`attendance/${attendanceId}`);
   const requestRef = db.doc(`attendanceRequests/${requestId}`);
 
