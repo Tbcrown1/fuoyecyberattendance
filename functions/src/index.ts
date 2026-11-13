@@ -234,9 +234,18 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     const existing = await transaction.get(attendanceRef);
     const deviceQuery = db.collection("attendance").where("deviceId", "==", deviceId).limit(10);
     const matricQuery = db.collection("attendance").where("matricNormalized", "==", matric).limit(100);
-    const [deviceSnapshot, matricSnapshot, liveSessionSnapshot] = await Promise.all([
+    const duplicateQuery = db.collection("attendance")
+      .where("matricNormalized", "==", matric)
+      .where("courseNormalized", "==", course)
+      .where("dayKey", "==", dayKey)
+      .limit(1);
+    const legacyAttendanceId = `${dayKey}__${matric}__${course}`.replace(/[^A-Z0-9_:-]/g, "_");
+    const legacyAttendanceRef = db.doc(`attendance/${legacyAttendanceId}`);
+    const [deviceSnapshot, matricSnapshot, duplicateSnapshot, legacySnapshot, liveSessionSnapshot] = await Promise.all([
       transaction.get(deviceQuery),
       transaction.get(matricQuery),
+      transaction.get(duplicateQuery),
+      transaction.get(legacyAttendanceRef),
       transaction.get(sessionRef)
     ]);
 
@@ -274,27 +283,13 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       }
     }
 
-    // Clean up any historical duplicates for this matric/course/day, preserving
-    // the oldest record (or the canonical record when it already exists).
-    const sameCourseToday = matricSnapshot.docs.filter(docSnap => {
-      const row = docSnap.data();
-      return normalize(row.course) === course && row.dayKey === dayKey;
-    });
-
-    if (existing.exists || sameCourseToday.length > 0) {
-      const keep = sameCourseToday.find(row => row.id === attendanceId) ??
-        sameCourseToday.slice().sort((a, b) => {
-          const at = a.data().createdAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
-          const bt = b.data().createdAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
-          return at - bt;
-        })[0];
-
-      for (const duplicate of sameCourseToday) {
-        if (keep && duplicate.id !== keep.id) transaction.delete(duplicate.ref);
-      }
-
+    // Exact indexed lookup catches an existing matric/course/day even when
+    // the student has accumulated more than 100 historical attendance rows.
+    // Also check the former sanitised document ID during the ID-format migration.
+    if (existing.exists || legacySnapshot.exists || !duplicateSnapshot.empty) {
       transaction.set(requestRef, {
-        requestId, attendanceId: keep?.id ?? attendanceId,
+        requestId, attendanceId: existing.exists ? attendanceId :
+          (duplicateSnapshot.docs[0]?.id ?? legacyAttendanceId),
         matricNormalized: matric, courseNormalized: course, dayKey,
         sessionId: session.sessionId, createdAt: FieldValue.serverTimestamp()
       });
