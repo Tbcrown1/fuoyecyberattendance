@@ -3,7 +3,8 @@ import { formatRemaining } from "./utils.js";
 
 let currentSession = null;
 let serverClockOffsetMs = 0;
-let timerHandle = null;\nlet clockSyncHandle = null;
+let timerHandle = null;
+let clockSyncHandle = null;
 
 async function syncServerClock() {
   try {
