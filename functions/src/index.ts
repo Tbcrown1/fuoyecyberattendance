@@ -225,7 +225,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   const dayKey = nigeriaDayKey(new Date());
   // Length-prefixed components avoid collisions caused by replacing punctuation
   // in different matric/course values with the same underscore.
-  const attendanceId = `${dayKey}__${matric.length}:${matric}__${course.length}:${course}`;
+  const attendanceId = `${dayKey}__${encodeURIComponent(matric)}__${encodeURIComponent(course)}`;
   const attendanceRef = db.doc(`attendance/${attendanceId}`);
   const requestRef = db.doc(`attendanceRequests/${requestId}`);
 
