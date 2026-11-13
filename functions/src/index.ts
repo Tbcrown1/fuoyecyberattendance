@@ -209,10 +209,19 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     const existing = await transaction.get(attendanceRef);
     const deviceQuery = db.collection("attendance").where("deviceId", "==", deviceId).limit(10);
     const matricQuery = db.collection("attendance").where("matricNormalized", "==", matric).limit(100);
-    const [deviceSnapshot, matricSnapshot] = await Promise.all([
+    const [deviceSnapshot, matricSnapshot, liveSessionSnapshot] = await Promise.all([
       transaction.get(deviceQuery),
-      transaction.get(matricQuery)
+      transaction.get(matricQuery),
+      transaction.get(sessionRef)
     ]);
+
+    const liveSession = liveSessionSnapshot.data();
+    const liveExpiry = liveSession?.expiresAt as Timestamp | undefined;
+    if (!liveSessionSnapshot.exists || liveSession?.active !== true ||
+        liveSession?.sessionId !== session.sessionId ||
+        !liveExpiry?.toMillis || Timestamp.now().toMillis() >= liveExpiry.toMillis()) {
+      throw new HttpsError("failed-precondition", "Attendance session has expired.");
+    }
 
     if (requestSnapshot.exists) {
       const previous = requestSnapshot.data()!;
