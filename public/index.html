@@ -53,6 +53,8 @@
     <input id="locationLon" type="number" step="any" placeholder="Longitude">
     <input id="locationRadius" type="number" min="10" max="5000" value="200" placeholder="Radius in metres">
     <button id="saveLocationBtn" type="button">Save Lecture Location</button>
+    <button id="refreshLocationBtn" type="button" class="secondary-btn">Reload Saved Location</button>
+    <p id="locationStatus" aria-live="polite">Saved lecture location will appear here after Admin verification.</p>
     <p>Location changes apply to the next attendance session you deploy.</p>
   </section>
 
@@ -121,6 +123,7 @@
   <button id="deleteAllBtn" type="button" style="background:red;">
     🗑 Delete All Attendance
   </button>
+  <button id="logoutAdminBtn" type="button" class="secondary-btn">Admin Logout</button>
 
   <input id="search" placeholder="Search by Matric" autocomplete="off">
 
