@@ -1,18 +1,32 @@
-import { doc, onSnapshot, db } from "./firebase.js";
+import { doc, onSnapshot, db, functions, httpsCallable } from "./firebase.js";
 import { formatRemaining } from "./utils.js";
 
 let currentSession = null;
 let serverClockOffsetMs = 0;
-let timerHandle = null;
+let timerHandle = null;\nlet clockSyncHandle = null;
+
+async function syncServerClock() {
+  try {
+    const result = await httpsCallable(functions, "getAttendanceClock")({});
+    const serverNow = Number(result.data?.serverNow);
+    if (Number.isFinite(serverNow)) {
+      serverClockOffsetMs = serverNow - Date.now();
+      return true;
+    }
+  } catch (error) {
+    console.warn("Unable to synchronise attendance clock; using device time temporarily.", error);
+  }
+  return false;
+}
 
 export function subscribeToAttendanceSession(onChange) {
+  void syncServerClock();
+  if (!clockSyncHandle) {
+    clockSyncHandle = setInterval(() => { void syncServerClock(); }, 60000);
+  }
+
   return onSnapshot(doc(db, "system", "attendanceSession"), snapshot => {
     currentSession = snapshot.exists() ? snapshot.data() : null;
-    if (currentSession?.startedAt?.toMillis) {
-      serverClockOffsetMs = currentSession.startedAt.toMillis() - Date.now();
-    } else {
-      serverClockOffsetMs = 0;
-    }
     onChange?.(currentSession);
   }, error => {
     console.error("Session listener error:", error);
