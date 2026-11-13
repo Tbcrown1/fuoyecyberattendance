@@ -21,7 +21,8 @@ export function initAdmin() {
     }
     try {
       await verifyAdmin();
-      await resetSession();
+      $("adminControls").style.display = "block";
+      $("adminControls").scrollIntoView({ behavior: "smooth", block: "center" });
     } catch {
       $("loginBox").style.display = "block";
     }
@@ -53,6 +54,7 @@ async function login() {
 
     $("loginBox").style.display = "none";
     $("dashboard").style.display = "block";
+    $("adminControls").style.display = "block";
     $("loginMsg").textContent = "";
     loadData();
   } catch (error) {
@@ -66,15 +68,31 @@ async function verifyAdmin() {
   await httpsCallable(functions, "getAdminStatus")({});
 }
 
-async function resetSession() {
+async function deployConfiguredSession() {
+  const durationMinutes = Number($("attendanceDuration").value);
   try {
-    const result = await httpsCallable(functions, "resetAttendanceSession")({
-      durationSeconds: 300
-    });
+    const result = await httpsCallable(functions, "resetAttendanceSession")({ durationMinutes });
     alert(result.data?.message || "ATTENDANCE SYSTEM ACTIVATED");
   } catch (error) {
     console.error(error);
     alert(error?.message || "Unable to activate attendance.");
+  }
+}
+
+async function saveLocation() {
+  const lat = Number($("locationLat").value);
+  const lon = Number($("locationLon").value);
+  const radiusMeters = Number($("locationRadius").value);
+  const label = $("locationLabel").value.trim();
+  try {
+    await verifyAdmin();
+    const result = await httpsCallable(functions, "updateAttendanceLocation")({
+      lat, lon, radiusMeters, label
+    });
+    alert(result.data?.message || "Attendance location saved.");
+  } catch (error) {
+    console.error(error);
+    alert(error?.message || "Unable to save attendance location.");
   }
 }
 
