@@ -208,3 +208,39 @@ footer {
     white-space: nowrap;
   }
 }
+
+
+select {
+  width: 100%;
+  padding: 12px;
+  margin: 6px 0;
+  border: 1px solid #ccd3dc;
+  border-radius: 7px;
+  font-size: 15px;
+  background: #fff;
+  color: #1f2937;
+}
+
+.qr-panel {
+  margin: 14px auto 0;
+  padding: 12px;
+  width: min(260px, 100%);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+#attendanceQrCode {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 160px;
+  margin: 8px auto;
+}
+
+#attendanceQrUrl {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #64748b;
+  font-size: 11px;
+}
