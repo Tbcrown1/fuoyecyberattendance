@@ -203,13 +203,6 @@ async function finalSubmit() {
     const latitude = position.coords.latitude;
     const longitude = position.coords.longitude;
 
-    // Fast client-side check.
-    // The server performs the authoritative check again.
-    if (!withinSchoolRadius(latitude, longitude)) {
-      reviewStatus.textContent = "❌ You are outside the FUOYE attendance range.";
-      return;
-    }
-
     reviewStatus.textContent = "Submitting attendance securely...";
 
     const submit = httpsCallable(functions, "submitAttendance");
@@ -274,3 +267,18 @@ subscribeToAttendanceSession(next => {
 startTimer(timer, () => {
   updateSessionUI(getSession());
 });
+
+const qrContainer = $("attendanceQrCode");
+const qrUrl = $("attendanceQrUrl");
+if (qrContainer && qrUrl) {
+  const attendanceUrl = window.location.origin + window.location.pathname;
+  qrUrl.textContent = attendanceUrl;
+  const drawQr = () => {
+    if (window.QRCode && !qrContainer.dataset.generated) {
+      new window.QRCode(qrContainer, { text: attendanceUrl, width: 160, height: 160 });
+      qrContainer.dataset.generated = "true";
+    }
+  };
+  drawQr();
+  window.addEventListener("load", drawQr, { once: true });
+}
