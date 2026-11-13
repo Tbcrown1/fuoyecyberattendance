@@ -57,6 +57,7 @@ async function login() {
     $("dashboard").style.display = "block";
     $("adminControls").style.display = "block";
     $("loginMsg").textContent = "";
+    await loadLocationSettings();
     loadData();
   } catch (error) {
     console.error(error);
