@@ -11,9 +11,9 @@ const $ = id => document.getElementById(id);
 
 export function initAdmin() {
   $("adminLoginBtn").addEventListener("click", login);
-  $("viewDashboardBtn").addEventListener("click", () => {
-    $("loginBox").style.display = "block";
-  });
+  $("viewDashboardBtn").addEventListener("click", openAdminDashboard);
+  $("logoutAdminBtn").addEventListener("click", logoutAdmin);
+  $("refreshLocationBtn").addEventListener("click", loadLocationSettings);
   $("adminSessionBtn").addEventListener("click", async () => {
     if (!auth.currentUser) {
       $("loginBox").style.display = "block";
@@ -67,6 +67,39 @@ async function login() {
 
 async function verifyAdmin() {
   await httpsCallable(functions, "getAdminStatus")({});
+}
+
+async function openAdminDashboard() {
+  if (!auth.currentUser) {
+    $("loginBox").style.display = "block";
+    $("adminEmail").focus();
+    return;
+  }
+  try {
+    await verifyAdmin();
+    $("loginBox").style.display = "none";
+    $("dashboard").style.display = "block";
+    $("adminControls").style.display = "block";
+    await loadLocationSettings();
+    loadData();
+    $("dashboard").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    await signOut(auth).catch(() => {});
+    $("loginBox").style.display = "block";
+    $("loginMsg").textContent = "Administrator verification failed. Please sign in again.";
+  }
+}
+
+async function logoutAdmin() {
+  unsubscribeAttendance?.();
+  unsubscribeAttendance = null;
+  allData = [];
+  $("data").replaceChildren();
+  $("count").textContent = "0";
+  $("dashboard").style.display = "none";
+  $("adminControls").style.display = "none";
+  $("loginBox").style.display = "none";
+  await signOut(auth).catch(error => console.error("Admin sign-out failed:", error));
 }
 
 async function deployConfiguredSession() {
