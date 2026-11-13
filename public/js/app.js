@@ -13,8 +13,7 @@ import {
   normalizeDepartment,
   normalizeFaculty,
   normalizeCourse,
-  getDeviceId,
-  withinSchoolRadius
+  getDeviceId
 } from "./utils.js";
 
 const $ = id => document.getElementById(id);
