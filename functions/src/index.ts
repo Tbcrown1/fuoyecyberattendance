@@ -1,7 +1,14 @@
+import { createHash, randomUUID } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { setGlobalOptions } from "firebase-functions/v2/options";
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import {
+  getFirestore,
+  FieldValue,
+  FieldPath,
+  Timestamp
+} from "firebase-admin/firestore";
+import type { Transaction, QueryDocumentSnapshot } from "firebase-admin/firestore";
 
 initializeApp();
 const db = getFirestore();
@@ -9,13 +16,14 @@ const db = getFirestore();
 setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 
 const DEFAULT_DURATION_MINUTES = 5;
-const SCHOOL_RADIUS_METERS = 200;
-const SCHOOL_LOCATIONS = [
-  { lat: 7.7762796, lon: 5.3143227 },
-  { lat: 7.7769051, lon: 5.3140270 },
-  { lat: 7.7761371, lon: 5.3119554 },
-  { lat: 7.916858, lon: 5.324075 }
-];
+const ALLOWED_RADII_METERS = new Set([20, 30, 40, 50]);
+const MAX_HISTORY_CHECK = 100;
+
+const sessionRef = db.doc("system/attendanceSession");
+const privateSessionRef = db.doc("system/attendanceSessionPrivate");
+const locationRef = db.doc("system/attendanceLocation");
+
+const attendanceMaintenanceRef = db.doc("system/attendanceMaintenance");
 
 function normalize(value: unknown): string {
   return String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
@@ -24,45 +32,88 @@ function normalize(value: unknown): string {
 function required(value: unknown, label: string, maxLength = 120): string {
   const result = normalize(value);
   if (!result || result.length > maxLength) {
-    throw new HttpsError("invalid-argument", `${label} is required.`);
+    throw new HttpsError("invalid-argument", `${label} is required or too long.`);
   }
   return result;
 }
 
+function normalizeCourseCode(value: unknown): string {
+  if (typeof value !== "string") {
+    throw new HttpsError("invalid-argument", "Course code must be three letters followed by three digits, with an optional single space.");
+  }
+  const input = value.trim().toUpperCase();
+  if (!/^[A-Z]{3}(?: ?)[0-9]{3}$/.test(input)) {
+    throw new HttpsError("invalid-argument", "Invalid course code. Use a format such as CSC303 or CSC 303.");
+  }
+  return input.replace(" ", "");
+}
+
+function hashIdentifier(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
 function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const radius = 6371000;
+  const earthRadiusMeters = 6371000;
   const p1 = lat1 * Math.PI / 180;
   const p2 = lat2 * Math.PI / 180;
-  const dp = (lat2 - lat1) * Math.PI / 180;
-  const dl = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dp / 2) ** 2 +
-    Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
-  return 2 * radius * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const deltaLat = (lat2 - lat1) * Math.PI / 180;
+  const deltaLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(p1) * Math.cos(p2) * Math.sin(deltaLon / 2) ** 2;
+  return 2 * earthRadiusMeters * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function withinConfiguredLocation(lat: number, lon: number, config: any): boolean {
-  if (config && Number.isFinite(config.lat) && Number.isFinite(config.lon) &&
-      Number.isFinite(config.radiusMeters)) {
-    return distanceMeters(lat, lon, config.lat, config.lon) <= config.radiusMeters;
-  }
-
-  // Backward compatibility for sessions created before configurable locations.
-  return SCHOOL_LOCATIONS.some(location =>
-    distanceMeters(lat, lon, location.lat, location.lon) <= SCHOOL_RADIUS_METERS
-  );
+function isValidLocationConfig(config: unknown): config is {
+  lat: number;
+  lon: number;
+  radiusMeters: number;
+  label?: string;
+} {
+  if (!config || typeof config !== "object") return false;
+  const candidate = config as Record<string, unknown>;
+  return Number.isFinite(candidate.lat) && Number(candidate.lat) >= -90 && Number(candidate.lat) <= 90 &&
+    Number.isFinite(candidate.lon) && Number(candidate.lon) >= -180 && Number(candidate.lon) <= 180 &&
+    Number.isInteger(candidate.radiusMeters) && ALLOWED_RADII_METERS.has(Number(candidate.radiusMeters));
 }
 
-function adminOnly(uid: string | undefined) {
+function isWithinSessionRadius(
+  latitude: number,
+  longitude: number,
+  config: { lat: number; lon: number; radiusMeters: number }
+): boolean {
+  return distanceMeters(latitude, longitude, config.lat, config.lon) <= config.radiusMeters;
+}
+
+async function adminOnly(uid: string | undefined): Promise<void> {
   if (!uid) throw new HttpsError("unauthenticated", "Administrator login required.");
-  return db.doc(`admins/${uid}`).get().then(snapshot => {
-    if (!snapshot.exists) throw new HttpsError("permission-denied", "Administrator access required.");
-  });
+  const snapshot = await db.doc(`admins/${uid}`).get();
+  if (!snapshot.exists) {
+    throw new HttpsError("permission-denied", "Administrator access required.");
+  }
 }
 
 function nigeriaDayKey(date: Date): string {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit"
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
   }).format(date);
+}
+
+function addAdminAudit(
+  transaction: Transaction,
+  uid: string,
+  action: string,
+  details: Record<string, unknown> = {}
+): void {
+  const auditRef = db.collection("adminAuditEvents").doc();
+  transaction.set(auditRef, {
+    adminUid: uid,
+    action,
+    details,
+    createdAt: FieldValue.serverTimestamp()
+  });
 }
 
 export const getAdminStatus = onCall({ enforceAppCheck: true }, async request => {
@@ -70,17 +121,17 @@ export const getAdminStatus = onCall({ enforceAppCheck: true }, async request =>
   return { admin: true };
 });
 
-// The browser uses this server timestamp to keep the countdown correct even
-// when a student's device clock is inaccurate.
+// Public server clock used only to improve client countdown accuracy.
 export const getAttendanceClock = onCall({ enforceAppCheck: true }, async () => {
   return { serverNow: Timestamp.now().toMillis() };
 });
 
-// Lecture coordinates are private to verified administrators.
+// Exact lecture coordinates are returned only to a verified administrator.
 export const getAttendanceAdminSettings = onCall({ enforceAppCheck: true }, async request => {
   await adminOnly(request.auth?.uid);
-  const snapshot = await db.doc("system/attendanceLocation").get();
+  const snapshot = await locationRef.get();
   if (!snapshot.exists) return { location: null };
+
   const location = snapshot.data()!;
   return {
     location: {
@@ -94,71 +145,86 @@ export const getAttendanceAdminSettings = onCall({ enforceAppCheck: true }, asyn
 });
 
 export const updateAttendanceLocation = onCall({ enforceAppCheck: true }, async request => {
-  await adminOnly(request.auth?.uid);
+  const uid = request.auth?.uid;
+  await adminOnly(uid);
+
   const lat = Number(request.data?.lat);
   const lon = Number(request.data?.lon);
   const radiusMeters = Number(request.data?.radiusMeters);
-  const label = String(request.data?.label ?? "Lecture location").trim().slice(0, 100);
+  const label = String(request.data?.label ?? "Lecture location").trim().slice(0, 100) || "Lecture location";
 
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
       !Number.isFinite(lon) || lon < -180 || lon > 180) {
     throw new HttpsError("invalid-argument", "Enter valid latitude and longitude.");
   }
-  if (!Number.isInteger(radiusMeters) || radiusMeters < 10 || radiusMeters > 5000) {
-    throw new HttpsError("invalid-argument", "Radius must be between 10 and 5,000 metres.");
+  if (!Number.isInteger(radiusMeters) || !ALLOWED_RADII_METERS.has(radiusMeters)) {
+    throw new HttpsError("invalid-argument", "Radius must be 20, 30, 40 or 50 metres.");
   }
 
-  await db.doc("system/attendanceLocation").set({
-    lat, lon, radiusMeters, label: label || "Lecture location",
-    updatedAt: FieldValue.serverTimestamp(),
-    updatedBy: request.auth!.uid
+  await db.runTransaction(async transaction => {
+    await transaction.get(locationRef);
+    transaction.set(locationRef, {
+      lat,
+      lon,
+      radiusMeters,
+      label,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: uid
+    });
+    addAdminAudit(transaction, uid!, "UPDATE_ATTENDANCE_LOCATION", {
+      label,
+      radiusMeters
+    });
   });
 
-  await db.doc("system/adminAudit").set({
-    updatedAt: FieldValue.serverTimestamp(),
-    updatedBy: request.auth!.uid,
-    action: "UPDATE_ATTENDANCE_LOCATION"
-  }, { merge: true });
-
-  return { ok: true, message: "Attendance location saved." };
+  return { ok: true, message: "Lecture location saved for the next attendance session." };
 });
 
 export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async request => {
-  await adminOnly(request.auth?.uid);
+  const uid = request.auth?.uid;
+  await adminOnly(uid);
 
   const durationMinutes = Number(request.data?.durationMinutes ?? DEFAULT_DURATION_MINUTES);
   if (!Number.isInteger(durationMinutes) || durationMinutes < 2 || durationMinutes > 10) {
     throw new HttpsError("invalid-argument", "Attendance duration must be between 2 and 10 minutes.");
   }
 
-  const sessionRef = db.doc("system/attendanceSession");
-  const locationRef = db.doc("system/attendanceLocation");
-
   const result = await db.runTransaction(async transaction => {
-    const [currentSnap, locationSnap] = await Promise.all([
+    const [currentSessionSnapshot, locationSnapshot] = await Promise.all([
       transaction.get(sessionRef),
       transaction.get(locationRef)
     ]);
 
     const now = Timestamp.now();
-    if (currentSnap.exists) {
-      const current = currentSnap.data()!;
-      const expiry = current.expiresAt as Timestamp | undefined;
-      if (current.active === true && expiry?.toMillis && expiry.toMillis() > now.toMillis()) {
+    if (currentSessionSnapshot.exists) {
+      const current = currentSessionSnapshot.data()!;
+      const currentExpiry = current.expiresAt as Timestamp | undefined;
+      if (current.active === true && currentExpiry?.toMillis && currentExpiry.toMillis() > now.toMillis()) {
         throw new HttpsError(
           "failed-precondition",
-          "Attendance is already running. A new timer can be deployed only after it expires."
+          "Attendance is already running. Stop it or wait for it to expire before starting another session."
         );
       }
     }
 
-    const locationConfig = locationSnap.exists
-      ? locationSnap.data()
-      : { legacy: true, radiusMeters: SCHOOL_RADIUS_METERS, locations: SCHOOL_LOCATIONS };
+    if (!locationSnapshot.exists || !isValidLocationConfig(locationSnapshot.data())) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Capture and save a valid lecture location with a 20m, 30m, 40m or 50m radius before starting attendance."
+      );
+    }
 
+    const savedLocation = locationSnapshot.data()!;
+    const sessionId = randomUUID();
     const expiresAt = Timestamp.fromMillis(now.toMillis() + durationMinutes * 60 * 1000);
-    const sessionId = `${now.toMillis()}-${Math.random().toString(36).slice(2, 10)}`;
+    const locationConfig = {
+      lat: Number(savedLocation.lat),
+      lon: Number(savedLocation.lon),
+      radiusMeters: Number(savedLocation.radiusMeters),
+      label: String(savedLocation.label ?? "Lecture location")
+    };
 
+    // Public document contains countdown state only. Private document is backend-only.
     transaction.set(sessionRef, {
       active: true,
       sessionId,
@@ -166,26 +232,57 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
       expiresAt,
       durationMinutes,
       durationSeconds: durationMinutes * 60,
-      locationConfig,
       updatedAt: FieldValue.serverTimestamp()
     });
-
-    transaction.set(db.doc("system/adminAudit"), {
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: request.auth!.uid,
-      action: "DEPLOY_ATTENDANCE_SESSION",
+    transaction.set(privateSessionRef, {
       sessionId,
-      durationMinutes
-    }, { merge: true });
+      locationConfig,
+      createdAt: FieldValue.serverTimestamp()
+    });
 
-    return { sessionId, expiresAt: expiresAt.toMillis() };
+    addAdminAudit(transaction, uid!, "START_ATTENDANCE_SESSION", {
+      sessionId,
+      durationMinutes,
+      locationLabel: locationConfig.label,
+      radiusMeters: locationConfig.radiusMeters
+    });
+
+    return { sessionId, expiresAt: expiresAt.toMillis(), radiusMeters: locationConfig.radiusMeters };
   });
 
-  return {
-    ok: true,
-    ...result,
-    message: "ATTENDANCE SYSTEM ACTIVATED"
-  };
+  return { ok: true, ...result, message: "ATTENDANCE SYSTEM ACTIVATED" };
+});
+
+export const stopAttendanceSession = onCall({ enforceAppCheck: true }, async request => {
+  const uid = request.auth?.uid;
+  await adminOnly(uid);
+
+  const result = await db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(sessionRef);
+    if (!snapshot.exists) {
+      return { stopped: false, message: "There is no attendance session to stop." };
+    }
+
+    const current = snapshot.data()!;
+    if (current.active !== true) {
+      return { stopped: false, message: "Attendance is already closed." };
+    }
+
+    const now = Timestamp.now();
+    transaction.set(sessionRef, {
+      active: false,
+      stoppedAt: now,
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.delete(privateSessionRef);
+    addAdminAudit(transaction, uid!, "STOP_ATTENDANCE_SESSION", {
+      sessionId: current.sessionId ?? null
+    });
+
+    return { stopped: true, message: "Attendance session stopped." };
+  });
+
+  return { ok: true, ...result };
 });
 
 export const submitAttendance = onCall({ enforceAppCheck: true }, async request => {
@@ -194,7 +291,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   const matric = required(data.matric, "Matric number", 50);
   const department = required(data.department, "Department");
   const faculty = required(data.faculty, "Faculty");
-  const course = required(data.course, "Course code", 50);
+  const course = normalizeCourseCode(data.course);
   const deviceId = required(data.deviceId, "Device ID", 200);
   const requestId = required(data.requestId, "Request ID", 100);
 
@@ -205,109 +302,236 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     throw new HttpsError("invalid-argument", "Invalid location.");
   }
 
-  const sessionRef = db.doc("system/attendanceSession");
-  const sessionSnap = await sessionRef.get();
-  if (!sessionSnap.exists) {
-    throw new HttpsError("failed-precondition", "Attendance is not active.");
-  }
-
-  const session = sessionSnap.data()!;
-  const expiresAt = session.expiresAt as Timestamp;
-  if (!session.active || !session.sessionId || !expiresAt?.toMillis ||
-      Timestamp.now().toMillis() >= expiresAt.toMillis()) {
-    throw new HttpsError("failed-precondition", "Attendance session has expired.");
-  }
-
-  if (!withinConfiguredLocation(latitude, longitude, session.locationConfig)) {
-    throw new HttpsError("permission-denied", "You are outside the authorised lecture location radius.");
-  }
-
   const dayKey = nigeriaDayKey(new Date());
-  // Length-prefixed components avoid collisions caused by replacing punctuation
-  // in different matric/course values with the same underscore.
   const attendanceId = `${dayKey}__${encodeURIComponent(matric)}__${encodeURIComponent(course)}`;
   const attendanceRef = db.doc(`attendance/${attendanceId}`);
   const requestRef = db.doc(`attendanceRequests/${encodeURIComponent(requestId)}`);
+  // This durable key is intentionally independent of attendance records so
+  // Delete All and individual record deletion cannot reopen a same-day course.
+  const courseKeyId = hashIdentifier(`${dayKey}\n${matric}\n${course}`);
+  const courseKeyRef = db.doc(`courseAttendanceKeys/${courseKeyId}`);
+  const deviceHash = hashIdentifier(deviceId);
+  const matricHash = hashIdentifier(matric);
+  const deviceRegistrationRef = db.doc(`deviceRegistrations/${deviceHash}`);
+  const studentProfileRef = db.doc(`studentProfiles/${matricHash}`);
+  const legacyAttendanceId = `${dayKey}__${matric}__${course}`.replace(/[^A-Z0-9_:-]/g, "_");
+  const legacyAttendanceRef = db.doc(`attendance/${legacyAttendanceId}`);
+
+  const deviceHistoryQuery = db.collection("attendance").where("deviceId", "==", deviceId).limit(MAX_HISTORY_CHECK + 1);
+  const matricHistoryQuery = db.collection("attendance")
+    .where("matricNormalized", "==", matric)
+    .limit(MAX_HISTORY_CHECK + 1);
+  const duplicateQuery = db.collection("attendance")
+    .where("matricNormalized", "==", matric)
+    .where("courseNormalized", "==", course)
+    .where("dayKey", "==", dayKey)
+    .limit(1);
+  // Also inspect same-day records so older entries saved as "CSC 303" are
+  // treated as duplicates of the canonical "CSC303" code.
+  const sameDayMatricQuery = db.collection("attendance")
+    .where("matricNormalized", "==", matric)
+    .where("dayKey", "==", dayKey);
 
   const outcome = await db.runTransaction(async transaction => {
-    const requestSnapshot = await transaction.get(requestRef);
-    const existing = await transaction.get(attendanceRef);
-    const deviceQuery = db.collection("attendance").where("deviceId", "==", deviceId).limit(10);
-    const matricQuery = db.collection("attendance").where("matricNormalized", "==", matric).limit(100);
-    const duplicateQuery = db.collection("attendance")
-      .where("matricNormalized", "==", matric)
-      .where("courseNormalized", "==", course)
-      .where("dayKey", "==", dayKey)
-      .limit(1);
-    const legacyAttendanceId = `${dayKey}__${matric}__${course}`.replace(/[^A-Z0-9_:-]/g, "_");
-    const legacyAttendanceRef = db.doc(`attendance/${legacyAttendanceId}`);
-    const [deviceSnapshot, matricSnapshot, duplicateSnapshot, legacySnapshot, liveSessionSnapshot] = await Promise.all([
-      transaction.get(deviceQuery),
-      transaction.get(matricQuery),
-      transaction.get(duplicateQuery),
+    const [
+      requestSnapshot,
+      courseKeySnapshot,
+      existingAttendanceSnapshot,
+      legacyAttendanceSnapshot,
+      publicSessionSnapshot,
+      privateSessionSnapshot,
+      deviceRegistrationSnapshot,
+      studentProfileSnapshot,
+      deviceHistorySnapshot,
+           matricHistorySnapshot,
+      duplicateSnapshot,
+      sameDayMatricSnapshot,
+      maintenanceSnapshot
+    ] = await Promise.all([
+      transaction.get(requestRef),
+      transaction.get(courseKeyRef),
+      transaction.get(attendanceRef),
       transaction.get(legacyAttendanceRef),
-      transaction.get(sessionRef)
+      transaction.get(sessionRef),
+      transaction.get(privateSessionRef),
+      transaction.get(deviceRegistrationRef),
+      transaction.get(studentProfileRef),
+      transaction.get(deviceHistoryQuery),
+      transaction.get(matricHistoryQuery),
+      transaction.get(duplicateQuery),
+           transaction.get(sameDayMatricQuery),
+      transaction.get(attendanceMaintenanceRef)
     ]);
 
-    const liveSession = liveSessionSnapshot.data();
-    const liveExpiry = liveSession?.expiresAt as Timestamp | undefined;
-    if (!liveSessionSnapshot.exists || liveSession?.active !== true ||
-        liveSession?.sessionId !== session.sessionId ||
-        !liveExpiry?.toMillis || Timestamp.now().toMillis() >= liveExpiry.toMillis()) {
-      throw new HttpsError("failed-precondition", "Attendance session has expired.");
+    if (maintenanceSnapshot.exists) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Attendance records are being cleared. Please try again shortly."
+      );
     }
 
+    const legacySameCourseSnapshot = sameDayMatricSnapshot.docs.find(record => {
+      const savedCourse = record.data().courseNormalized ?? record.data().course;
+      try {
+        return normalizeCourseCode(savedCourse) === course;
+      } catch {
+        return false;
+      }
+    });
+
+    const publicSession = publicSessionSnapshot.data();
+    const privateSession = privateSessionSnapshot.data();
+    const expiresAt = publicSession?.expiresAt as Timestamp | undefined;
+    if (!publicSessionSnapshot.exists || publicSession?.active !== true ||
+        !publicSession?.sessionId || !expiresAt?.toMillis ||
+        Timestamp.now().toMillis() >= expiresAt.toMillis()) {
+      throw new HttpsError("failed-precondition", "Attendance session has expired or is closed.");
+    }
+
+    if (!privateSessionSnapshot.exists || privateSession?.sessionId !== publicSession.sessionId ||
+        !isValidLocationConfig(privateSession?.locationConfig)) {
+      throw new HttpsError("failed-precondition", "The active session has no valid private location configuration. Please contact the administrator.");
+    }
+
+    const locationConfig = privateSession.locationConfig;
+    if (!isWithinSessionRadius(latitude, longitude, locationConfig)) {
+      throw new HttpsError("permission-denied", "You are outside the authorised lecture location radius.");
+    }
+
+    // A retry with the same request ID is idempotent and cannot create another record.
     if (requestSnapshot.exists) {
       const previous = requestSnapshot.data()!;
       if (previous.matricNormalized !== matric || previous.courseNormalized !== course) {
         throw new HttpsError("already-exists", "This request ID has already been used.");
       }
+      // Backfill the durable course key for requests created before this update.
+      if (!courseKeySnapshot.exists) {
+        transaction.create(courseKeyRef, {
+          matricNormalized: matric,
+          courseNormalized: course,
+          dayKey,
+          attendanceId: previous.attendanceId ?? attendanceId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      }
       return { duplicate: true, message: "This submission was already received." };
     }
 
-    for (const record of deviceSnapshot.docs) {
-      if (normalize(record.data().matric) !== matric) {
-        throw new HttpsError("already-exists", "This device has already been used by another student.");
+    // Persistent device mapping survives attendance deletion. Legacy attendance rows
+    // are consulted once to seed the registry for devices already in use.
+    if (deviceRegistrationSnapshot.exists) {
+      if (deviceRegistrationSnapshot.data()?.matricNormalized !== matric) {
+        throw new HttpsError("already-exists", "This device has already been associated with another student.");
+      }
+    } else {
+      if (deviceHistorySnapshot.docs.length > MAX_HISTORY_CHECK) {
+        throw new HttpsError("failed-precondition", "Device history needs administrator review before this device can be registered.");
+      }
+      for (const record of deviceHistorySnapshot.docs) {
+        const previousMatric = normalize(record.data().matricNormalized ?? record.data().matric);
+        if (previousMatric && previousMatric !== matric) {
+          throw new HttpsError("already-exists", "This device has already been used by another student.");
+        }
       }
     }
 
-    if (matricSnapshot.docs.length > 0) {
-      const established = matricSnapshot.docs[0].data();
-      if (normalize(established.name) !== name ||
-          normalize(established.department) !== department ||
-          normalize(established.faculty) !== faculty) {
-        throw new HttpsError(
-          "failed-precondition",
-          "The submitted student details do not match the existing matriculation record."
-        );
+    // A persistent student profile preserves identity consistency after Delete All.
+    if (studentProfileSnapshot.exists) {
+      const profile = studentProfileSnapshot.data()!;
+      if (normalize(profile.name) !== name ||
+          normalize(profile.department) !== department ||
+          normalize(profile.faculty) !== faculty) {
+        throw new HttpsError("failed-precondition", "The submitted student details do not match the established matriculation profile.");
+      }
+    } else {
+      if (matricHistorySnapshot.docs.length > MAX_HISTORY_CHECK) {
+        throw new HttpsError("failed-precondition", "Student history needs administrator review before this profile can be registered.");
+      }
+      for (const record of matricHistorySnapshot.docs) {
+        const previous = record.data();
+        if (normalize(previous.name) !== name ||
+            normalize(previous.department) !== department ||
+            normalize(previous.faculty) !== faculty) {
+          throw new HttpsError("failed-precondition", "The submitted student details do not match the existing matriculation record.");
+        }
       }
     }
 
-    // Exact indexed lookup catches an existing matric/course/day even when
-    // the student has accumulated more than 100 historical attendance rows.
-    // Also check the former sanitised document ID during the ID-format migration.
-    if (existing.exists || legacySnapshot.exists || !duplicateSnapshot.empty) {
+    transaction.set(deviceRegistrationRef, {
+      matricNormalized: matric,
+      createdAt: deviceRegistrationSnapshot.data()?.createdAt ?? FieldValue.serverTimestamp(),
+      lastSeenAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.set(studentProfileRef, {
+      matricNormalized: matric,
+      name,
+      department,
+      faculty,
+      createdAt: studentProfileSnapshot.data()?.createdAt ?? FieldValue.serverTimestamp(),
+      lastSeenAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+
+    if (courseKeySnapshot.exists || existingAttendanceSnapshot.exists || legacyAttendanceSnapshot.exists || !duplicateSnapshot.empty || legacySameCourseSnapshot) {
+      const duplicateId = existingAttendanceSnapshot.exists
+        ? attendanceId
+        : (duplicateSnapshot.docs[0]?.id ?? legacySameCourseSnapshot?.id ?? legacyAttendanceId);
       transaction.set(requestRef, {
-        requestId, attendanceId: existing.exists ? attendanceId :
-          (duplicateSnapshot.docs[0]?.id ?? legacyAttendanceId),
-        matricNormalized: matric, courseNormalized: course, dayKey,
-        sessionId: session.sessionId, createdAt: FieldValue.serverTimestamp()
+        requestId,
+        attendanceId: duplicateId,
+        matricNormalized: matric,
+        courseNormalized: course,
+        dayKey,
+        sessionId: publicSession.sessionId,
+        createdAt: FieldValue.serverTimestamp()
       });
+      if (!courseKeySnapshot.exists) {
+        transaction.create(courseKeyRef, {
+          matricNormalized: matric,
+          courseNormalized: course,
+          dayKey,
+          attendanceId: duplicateId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      }
       return { duplicate: true, message: "Attendance was already recorded for this course today." };
     }
 
     transaction.set(requestRef, {
-      requestId, attendanceId, matricNormalized: matric, courseNormalized: course,
-      sessionId: session.sessionId, dayKey, createdAt: FieldValue.serverTimestamp()
+      requestId,
+      attendanceId,
+      matricNormalized: matric,
+      courseNormalized: course,
+      sessionId: publicSession.sessionId,
+      dayKey,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    transaction.create(courseKeyRef, {
+      matricNormalized: matric,
+      courseNormalized: course,
+      dayKey,
+      attendanceId,
+      createdAt: FieldValue.serverTimestamp()
     });
 
     transaction.set(attendanceRef, {
-      name, matric, matricNormalized: matric, department, faculty, course,
-      courseNormalized: course, latitude, longitude, deviceId, requestId,
-      sessionId: session.sessionId, dayKey,
+      name,
+      matric,
+      matricNormalized: matric,
+      department,
+      faculty,
+      course,
+      courseNormalized: course,
+      latitude,
+      longitude,
+      deviceIdHash: deviceHash,
+      requestId,
+      sessionId: publicSession.sessionId,
+      dayKey,
       createdAt: FieldValue.serverTimestamp(),
       time: new Intl.DateTimeFormat("en-NG", {
-        dateStyle: "medium", timeStyle: "medium", timeZone: "Africa/Lagos"
+        dateStyle: "medium",
+        timeStyle: "medium",
+        timeZone: "Africa/Lagos"
       }).format(new Date())
     });
 
@@ -318,28 +542,92 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
 });
 
 export const deleteAttendance = onCall({ enforceAppCheck: true }, async request => {
-  await adminOnly(request.auth?.uid);
+  const uid = request.auth?.uid;
+  await adminOnly(uid);
   const id = required(request.data?.attendanceId, "Attendance ID", 200);
-  await db.doc(`attendance/${id}`).delete();
+  const recordRef = db.doc(`attendance/${id}`);
+
+  await db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(recordRef);
+    if (snapshot.exists) transaction.delete(recordRef);
+    addAdminAudit(transaction, uid!, "DELETE_ATTENDANCE_RECORD", { attendanceId: id });
+  });
+
   return { ok: true };
 });
 
-export const deleteAllAttendance = onCall({ enforceAppCheck: true }, async request => {
-  await adminOnly(request.auth?.uid);
-  const snapshot = await db.collection("attendance").get();
-  let deletedCount = 0;
-  let batch = db.batch();
-  let batchSize = 0;
-  for (const record of snapshot.docs) {
-    batch.delete(record.ref);
-    batchSize++;
-    deletedCount++;
-    if (batchSize === 450) {
-      await batch.commit();
-      batch = db.batch();
-      batchSize = 0;
+export const deleteAllAttendance = onCall(
+  { enforceAppCheck: true, timeoutSeconds: 540 },
+  async request => {
+    const uid = request.auth?.uid;
+    await adminOnly(uid);
+
+    const lockToken = randomUUID();
+
+    await db.runTransaction(async transaction => {
+      const lockSnapshot = await transaction.get(attendanceMaintenanceRef);
+
+      if (lockSnapshot.exists) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Another attendance maintenance operation is active."
+        );
+      }
+
+      transaction.create(attendanceMaintenanceRef, {
+        active: true,
+        ownerToken: lockToken,
+        adminUid: uid,
+        startedAt: FieldValue.serverTimestamp()
+      });
+    });
+
+    let deletedCount = 0;
+    let cursor: QueryDocumentSnapshot | undefined;
+
+    try {
+      while (true) {
+        let query = db.collection("attendance")
+          .orderBy(FieldPath.documentId())
+          .limit(450);
+
+        if (cursor) query = query.startAfter(cursor);
+
+        const page = await query.get();
+        if (page.empty) break;
+
+        const batch = db.batch();
+
+        for (const record of page.docs) {
+          batch.delete(record.ref);
+        }
+
+        await batch.commit();
+
+        deletedCount += page.size;
+        cursor = page.docs[page.docs.length - 1];
+
+        if (page.size < 450) break;
+      }
+
+      await db.collection("adminAuditEvents").add({
+        adminUid: uid,
+        action: "DELETE_ALL_ATTENDANCE_RECORDS",
+        details: { deletedCount },
+        createdAt: FieldValue.serverTimestamp()
+      });
+
+      return { ok: true, deletedCount };
+
+    } finally {
+      await db.runTransaction(async transaction => {
+        const lockSnapshot = await transaction.get(attendanceMaintenanceRef);
+
+        if (lockSnapshot.exists &&
+            lockSnapshot.data()?.ownerToken === lockToken) {
+          transaction.delete(attendanceMaintenanceRef);
+        }
+      });
     }
   }
-  if (batchSize > 0) await batch.commit();
-  return { ok: true, deletedCount };
-});
+);

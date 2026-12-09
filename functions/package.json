@@ -11,11 +11,12 @@
     "deploy": "npm run build && firebase deploy --only functions"
   },
   "dependencies": {
-    "firebase-admin": "latest",
-    "firebase-functions": "latest"
+    "firebase-admin": "14.5.1",
+    "firebase-functions": "7.4.0",
+    "fuoye-cyber-attendance": "file:.."
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "typescript": "^5.9.2"
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
   }
 }

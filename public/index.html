@@ -17,7 +17,8 @@
   <p>⏱ Time Left: <span id="timer">05:00</span></p>
   <p id="sessionStatus" aria-live="polite"></p>
   <div id="attendanceQr" class="qr-panel">
-    <p><strong>Scan to open attendance</strong></p>
+    <p><strong>Scan to open the attendance page</strong></p>
+    <small>Scanning opens this page; it does not itself submit or verify attendance.</small>
     <div id="attendanceQrCode" aria-label="QR code for attendance access"></div>
     <small id="attendanceQrUrl"></small>
   </div>
@@ -32,7 +33,7 @@
     <button id="btn" type="submit">Review Attendance</button>
   </form>
 
-  <button id="adminSessionBtn" type="button">Toggle ON Attendance</button>
+  <button id="adminSessionBtn" type="button">Open Admin Controls</button>
   <button id="viewDashboardBtn" type="button">View Attendance</button>
   <section id="adminControls" class="box" style="display:none;">
     <h3>Attendance Controls</h3>
@@ -44,18 +45,25 @@
       <option value="8">8 minutes</option><option value="9">9 minutes</option>
       <option value="10">10 minutes</option>
     </select>
-    <button id="deployTimerBtn" type="button">Deploy Attendance Timer</button>
+    <button id="deployTimerBtn" type="button">Start Attendance Session</button>
+    <button id="stopAttendanceBtn" type="button" class="secondary-btn">Stop Attendance Session</button>
     <hr>
     <h3>Lecture Location</h3>
     <input id="locationLabel" placeholder="Lecture room / location name">
     <button id="captureLocationBtn" type="button" class="secondary-btn">Use My Current Location</button>
-    <input id="locationLat" type="number" step="any" placeholder="Latitude">
-    <input id="locationLon" type="number" step="any" placeholder="Longitude">
-    <input id="locationRadius" type="number" min="10" max="5000" value="200" placeholder="Radius in metres">
+    <input id="locationLat" type="number" step="any" placeholder="Latitude" readonly aria-label="Captured lecture latitude">
+    <input id="locationLon" type="number" step="any" placeholder="Longitude" readonly aria-label="Captured lecture longitude">
+    <label for="locationRadius">Attendance radius</label>
+    <select id="locationRadius">
+      <option value="20" selected>20 metres (default)</option>
+      <option value="30">30 metres</option>
+      <option value="40">40 metres</option>
+      <option value="50">50 metres</option>
+    </select>
     <button id="saveLocationBtn" type="button">Save Lecture Location</button>
     <button id="refreshLocationBtn" type="button" class="secondary-btn">Reload Saved Location</button>
     <p id="locationStatus" aria-live="polite">Saved lecture location will appear here after Admin verification.</p>
-    <p>Location changes apply to the next attendance session you deploy.</p>
+    <p>The saved location and radius are copied into the next session and remain fixed until that session ends. Changes made during an active session apply only to the next session.</p>
   </section>
 
 

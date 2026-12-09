@@ -13,6 +13,7 @@ import {
   normalizeDepartment,
   normalizeFaculty,
   normalizeCourse,
+  isValidCourseCode,
   getDeviceId
 } from "./utils.js";
 
@@ -104,6 +105,12 @@ function validateDetails(details) {
     return "Please fill in all attendance fields.";
   }
 
+  if (!isValidCourseCode(details.course)) {
+    return "Invalid course code. Use three letters and three digits, e.g. CSC303 or CSC 303.";
+  }
+
+  // Store one canonical form so CSC303 and CSC 303 share the same duplicate key.
+  details.course = details.course.replace(" ", "");
   return null;
 }
 

@@ -29,6 +29,7 @@ export function initAdmin() {
   });
   $("deleteAllBtn").addEventListener("click", deleteAllRecords);
   $("deployTimerBtn").addEventListener("click", deployConfiguredSession);
+  $("stopAttendanceBtn").addEventListener("click", stopAttendanceSession);
   $("saveLocationBtn").addEventListener("click", saveLocation);
   $("captureLocationBtn").addEventListener("click", captureLocation);
   $("exportPdfBtn").addEventListener("click", exportPDF);
@@ -105,12 +106,30 @@ async function logoutAdmin() {
 
 async function deployConfiguredSession() {
   const durationMinutes = Number($("attendanceDuration").value);
+  if (!confirm("Start a new global attendance session using the saved lecture location?")) return;
+  $("deployTimerBtn").disabled = true;
   try {
     const result = await httpsCallable(functions, "resetAttendanceSession")({ durationMinutes });
     alert(result.data?.message || "ATTENDANCE SYSTEM ACTIVATED");
   } catch (error) {
     console.error(error);
     alert(error?.message || "Unable to activate attendance.");
+  } finally {
+    $("deployTimerBtn").disabled = false;
+  }
+}
+
+async function stopAttendanceSession() {
+  if (!confirm("Stop the active attendance session immediately? Students will no longer be able to submit attendance.")) return;
+  $("stopAttendanceBtn").disabled = true;
+  try {
+    const result = await httpsCallable(functions, "stopAttendanceSession")({});
+    alert(result.data?.message || "Attendance session stopped.");
+  } catch (error) {
+    console.error(error);
+    alert(error?.message || "Unable to stop attendance.");
+  } finally {
+    $("stopAttendanceBtn").disabled = false;
   }
 }
 
@@ -164,10 +183,14 @@ async function loadLocationSettings() {
     }
     $("locationLat").value = location.lat;
     $("locationLon").value = location.lon;
-    $("locationRadius").value = location.radiusMeters;
+    const allowedRadii = [20, 30, 40, 50];
+    const savedRadius = Number(location.radiusMeters);
+    const hasSupportedRadius = allowedRadii.includes(savedRadius);
+    $("locationRadius").value = hasSupportedRadius ? String(savedRadius) : "20";
     $("locationLabel").value = location.label || "Lecture location";
-    $("locationStatus").textContent =
-      `Saved location: ${location.label || "Lecture location"} · radius ${location.radiusMeters} m`;
+    $("locationStatus").textContent = hasSupportedRadius
+      ? `Saved location: ${location.label || "Lecture location"} · radius ${savedRadius} m`
+      : `Saved coordinates found, but the old ${location.radiusMeters} m radius is no longer supported. Select a new radius and save the location before starting attendance.`;
   } catch (error) {
     console.error("Unable to load saved lecture location:", error);
     $("locationStatus").textContent = "Unable to load saved location. Check administrator access and try again.";
@@ -333,17 +356,34 @@ function getExportRows() {
 
 function loadScriptOnce(src, id) {
   return new Promise((resolve, reject) => {
-    if (document.getElementById(id)) {
-      document.getElementById(id).addEventListener("load", () => resolve(), { once: true });
-      if (window.XLSX || window.jspdf) resolve();
+    const existing = document.getElementById(id);
+    const isLoaded = () => id === "sheetjs-library" ? Boolean(window.XLSX) : Boolean(window.jspdf);
+
+    if (existing) {
+      if (existing.dataset.loaded === "true" || isLoaded()) {
+        resolve();
+        return;
+      }
+      if (existing.dataset.failed === "true") {
+        reject(new Error("The export library failed to load. Refresh the page and try again."));
+        return;
+      }
+      existing.addEventListener("load", resolve, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Unable to load export library.")), { once: true });
       return;
     }
 
     const script = document.createElement("script");
     script.id = id;
     script.src = src;
-    script.onload = resolve;
-    script.onerror = reject;
+    script.onload = () => {
+      script.dataset.loaded = "true";
+      resolve();
+    };
+    script.onerror = () => {
+      script.dataset.failed = "true";
+      reject(new Error("Unable to load export library."));
+    };
     document.head.appendChild(script);
   });
 }

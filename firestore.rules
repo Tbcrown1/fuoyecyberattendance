@@ -12,22 +12,54 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Attendance records are never writable directly by the browser.
-    // Student submissions and destructive admin actions use trusted Cloud Functions.
+    // Attendance records are read-only to clients. All writes use trusted Functions.
     match /attendance/{attendanceId} {
       allow read: if isAdmin();
       allow create, update, delete: if false;
     }
 
-    // Students need to see only the active session countdown.
-    // This document contains no student records or secrets.
+    // This is the only public session document. It contains countdown state only.
     match /system/attendanceSession {
       allow read: if true;
       allow write: if false;
     }
 
-    // Admin registry is managed only from a trusted admin environment.
+    // Exact lecture coordinates and session location snapshots are backend-only.
+    match /system/attendanceLocation {
+      allow read, write: if false;
+    }
+
+    match /system/attendanceSessionPrivate {
+      allow read, write: if false;
+    }
+
+    match /system/attendanceMaintenance {
+      allow read, write: if false;
+    }
+
+    // Administrator registry and server-side anti-abuse/audit data are backend-only.
     match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    match /deviceRegistrations/{deviceIdHash} {
+      allow read, write: if false;
+    }
+
+    match /studentProfiles/{matricHash} {
+      allow read, write: if false;
+    }
+
+    match /attendanceRequests/{requestId} {
+      allow read, write: if false;
+    }
+
+    // Durable same-matric/course/day keys survive attendance record deletion.
+    match /courseAttendanceKeys/{keyId} {
+      allow read, write: if false;
+    }
+
+    match /adminAuditEvents/{eventId} {
       allow read, write: if false;
     }
   }
