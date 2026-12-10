@@ -41,32 +41,112 @@ export function initAdmin() {
   });
 }
 
+function waitForAuthPopup(milliseconds) {
+  return new Promise(resolve => setTimeout(resolve, milliseconds));
+}
+
+function showAdminAuthPopup(state, message) {
+  const popup = $("adminAuthPopup");
+  const card = popup.querySelector(".admin-auth-card");
+  const spinner = $("adminAuthSpinner");
+  const check = $("adminAuthCheck");
+
+  popup.classList.add("show");
+  popup.setAttribute("aria-hidden", "false");
+  card.classList.remove("success", "error");
+
+  if (state === "loading") {
+    spinner.hidden = false;
+    check.hidden = true;
+    $("adminAuthTitle").textContent = "Authenticating...";
+    $("adminAuthMessage").textContent = message;
+    return;
+  }
+
+  spinner.hidden = true;
+  check.hidden = false;
+
+  if (state === "success") {
+    card.classList.add("success");
+    check.textContent = "✓";
+    $("adminAuthTitle").textContent = "Verified — Access Granted";
+  } else {
+    card.classList.add("error");
+    check.textContent = "×";
+    $("adminAuthTitle").textContent = "Access Denied";
+  }
+
+  $("adminAuthMessage").textContent = message;
+}
+
+function hideAdminAuthPopup() {
+  const popup = $("adminAuthPopup");
+  popup.classList.remove("show");
+  popup.setAttribute("aria-hidden", "true");
+}
+
 async function login() {
   const email = $("adminEmail").value.trim();
   const password = $("adminPass").value;
+  const loginButton = $("adminLoginBtn");
 
   if (!email || !password) {
     $("loginMsg").textContent = "Enter admin email and password.";
     return;
   }
 
+  if (loginButton.disabled) return;
+
+  loginButton.disabled = true;
+  $("loginMsg").textContent = "";
+
+  showAdminAuthPopup(
+    "loading",
+    "Please wait while we verify your administrator credentials."
+  );
+
   try {
     await signInWithEmailAndPassword(auth, email, password);
     await verifyAdmin();
 
+    showAdminAuthPopup(
+      "success",
+      "Your administrator account has been verified successfully."
+    );
+
+    await waitForAuthPopup(800);
+
+    hideAdminAuthPopup();
     $("loginBox").style.display = "none";
     $("dashboard").style.display = "block";
     $("adminControls").style.display = "block";
     $("loginMsg").textContent = "";
+
     await loadLocationSettings();
     loadData();
   } catch (error) {
-    console.error(error);
-    await signOut(auth).catch(() => {});
+    console.error("Administrator login failed:", error);
+
+    await signOut(auth).catch(signOutError => {
+      console.error("Administrator sign-out failed:", signOutError);
+    });
+
+    showAdminAuthPopup(
+      "error",
+      "Your credentials or administrator authorization could not be verified."
+    );
+
+    await waitForAuthPopup(1200);
+
+    hideAdminAuthPopup();
+    $("dashboard").style.display = "none";
+    $("adminControls").style.display = "none";
+    $("loginBox").style.display = "block";
     $("loginMsg").textContent = "ACCESS DENIED";
+  } finally {
+    loginButton.disabled = false;
   }
 }
-
 async function verifyAdmin() {
   await httpsCallable(functions, "getAdminStatus")({});
 }
