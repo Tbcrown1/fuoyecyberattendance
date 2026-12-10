@@ -104,10 +104,22 @@
          placeholder="Admin Email"
          autocomplete="username">
 
-  <input id="adminPass"
-         type="password"
-         placeholder="Password"
-         autocomplete="current-password">
+  <div class="admin-password-wrap">
+    <input id="adminPass"
+           type="password"
+           placeholder="Password"
+           autocomplete="current-password">
+    <button id="toggleAdminPassword"
+            type="button"
+            class="password-toggle-btn"
+            aria-label="Show password"
+            aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+    </button>
+  </div>
 
   <button id="adminLoginBtn" type="button">Enter</button>
 
@@ -184,7 +196,7 @@
 </div>
 
 <footer>
-  ©️ CYBER ENGINE 2027
+  © CYBER ATTENDANCE 2027
 </footer>
 
 <script type="module" src="./js/app.js"></script>

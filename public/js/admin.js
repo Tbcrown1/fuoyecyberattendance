@@ -11,6 +11,7 @@ const $ = id => document.getElementById(id);
 
 export function initAdmin() {
   $("adminLoginBtn").addEventListener("click", login);
+  $("toggleAdminPassword").addEventListener("click", toggleAdminPasswordVisibility);
   $("viewDashboardBtn").addEventListener("click", openAdminDashboard);
   $("logoutAdminBtn").addEventListener("click", logoutAdmin);
   $("refreshLocationBtn").addEventListener("click", loadLocationSettings);
@@ -45,7 +46,7 @@ function waitForAuthPopup(milliseconds) {
   return new Promise(resolve => setTimeout(resolve, milliseconds));
 }
 
-function showAdminAuthPopup(state, message) {
+function showAdminAuthPopup(state, message, title) {
   const popup = $("adminAuthPopup");
   const card = popup.querySelector(".admin-auth-card");
   const spinner = $("adminAuthSpinner");
@@ -58,7 +59,7 @@ function showAdminAuthPopup(state, message) {
   if (state === "loading") {
     spinner.hidden = false;
     check.hidden = true;
-    $("adminAuthTitle").textContent = "Authenticating...";
+    $("adminAuthTitle").textContent = title || "Authenticating...";
     $("adminAuthMessage").textContent = message;
     return;
   }
@@ -69,16 +70,25 @@ function showAdminAuthPopup(state, message) {
   if (state === "success") {
     card.classList.add("success");
     check.textContent = "✓";
-    $("adminAuthTitle").textContent = "Verified — Access Granted";
+    $("adminAuthTitle").textContent = title || "Verified — Access Granted";
   } else {
     card.classList.add("error");
     check.textContent = "×";
-    $("adminAuthTitle").textContent = "Access Denied";
+    $("adminAuthTitle").textContent = title || "Access Denied";
   }
 
   $("adminAuthMessage").textContent = message;
 }
 
+function toggleAdminPasswordVisibility() {
+  const password = $("adminPass");
+  const toggle = $("toggleAdminPassword");
+  const isHidden = password.type === "password";
+
+  password.type = isHidden ? "text" : "password";
+  toggle.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+  toggle.setAttribute("aria-pressed", String(isHidden));
+}
 function hideAdminAuthPopup() {
   const popup = $("adminAuthPopup");
   popup.classList.remove("show");
@@ -173,6 +183,35 @@ async function openAdminDashboard() {
 }
 
 async function logoutAdmin() {
+  const logoutButton = $("logoutAdminBtn");
+
+  if (logoutButton.disabled) return;
+
+  logoutButton.disabled = true;
+
+  showAdminAuthPopup(
+    "loading",
+    "Please wait while we securely sign you out.",
+    "Signing Out..."
+  );
+
+  try {
+    await signOut(auth);
+  } catch (error) {
+    console.error("Admin sign-out failed:", error);
+
+    showAdminAuthPopup(
+      "error",
+      "Sign-out could not be completed. Your dashboard has been left unchanged. Please try again.",
+      "Logout Failed"
+    );
+
+    await waitForAuthPopup(1400);
+    hideAdminAuthPopup();
+    logoutButton.disabled = false;
+    return;
+  }
+
   unsubscribeAttendance?.();
   unsubscribeAttendance = null;
   allData = [];
@@ -180,8 +219,26 @@ async function logoutAdmin() {
   $("count").textContent = "0";
   $("dashboard").style.display = "none";
   $("adminControls").style.display = "none";
-  $("loginBox").style.display = "none";
-  await signOut(auth).catch(error => console.error("Admin sign-out failed:", error));
+
+  $("adminPass").value = "";
+  $("adminPass").type = "password";
+
+  const passwordToggle = $("toggleAdminPassword");
+  passwordToggle.setAttribute("aria-label", "Show password");
+  passwordToggle.setAttribute("aria-pressed", "false");
+
+  showAdminAuthPopup(
+    "success",
+    "You have been securely signed out.",
+    "Logout Successful"
+  );
+
+  await waitForAuthPopup(900);
+
+  hideAdminAuthPopup();
+  $("loginBox").style.display = "block";
+  $("loginMsg").textContent = "";
+  logoutButton.disabled = false;
 }
 
 async function deployConfiguredSession() {
