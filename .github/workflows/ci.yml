@@ -23,8 +23,17 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             functions/package-lock.json
+      - name: Install Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - name: Install root dependencies
         run: npm ci
+      - name: Install Firestore Rules test dependencies
+        run: npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase
+      - name: Run Firestore Rules isolation tests
+        run: ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-fuoye-cyberattendance "node --test tests/firestore-rules.test.mjs"
       - name: Check frontend JavaScript syntax
         shell: bash
         run: |
