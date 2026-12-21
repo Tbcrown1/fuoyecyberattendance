@@ -48,6 +48,8 @@ before(async () => {
     await setDoc(doc(db, "workspaces/lecturer-1/attendance/record-1"), { name: "Lecturer One Student" });
     await setDoc(doc(db, "workspaces/lecturer-2"), { ownerUid: "lecturer-2", status: "active" });
     await setDoc(doc(db, "workspaces/lecturer-2/attendance/record-2"), { name: "Lecturer Two Student" });
+    await setDoc(doc(db, "workspaces/lecturer-1/public/session"), { active: true, sessionId: "public-session" });
+    await setDoc(doc(db, "workspaces/lecturer-1/private/settings"), { location: { lat: 6.5, lon: 4.5 } });
   });
 });
 
@@ -163,4 +165,14 @@ test("Lecturers cannot create or modify workspace data directly", async () => {
   await assertFails(setDoc(doc(db, "workspaces/lecturer-1"), { ownerUid: "attacker" }));
   await assertFails(setDoc(doc(db, "workspaces/lecturer-1/attendance/fake"), { name: "Injected" }));
   await assertFails(deleteDoc(doc(db, "workspaces/lecturer-1/attendance/record-1")));
+});
+
+test("Only the public lecturer session is readable by student QR visitors", async () => {
+  const publicDb = env.unauthenticatedContext().firestore();
+  const lecturerDb = env.authenticatedContext("lecturer-1").firestore();
+
+  await assertSucceeds(getDoc(doc(publicDb, "workspaces/lecturer-1/public/session")));
+  await assertSucceeds(getDoc(doc(lecturerDb, "workspaces/lecturer-1/public/session")));
+  await assertFails(getDoc(doc(publicDb, "workspaces/lecturer-1/private/settings")));
+  await assertFails(getDoc(doc(lecturerDb, "workspaces/lecturer-2/private/settings")));
 });
