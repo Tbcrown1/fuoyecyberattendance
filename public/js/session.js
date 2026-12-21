@@ -20,13 +20,17 @@ async function syncServerClock() {
   return false;
 }
 
-export function subscribeToAttendanceSession(onChange) {
+export function subscribeToAttendanceSession(onChange, workspaceId = null) {
   void syncServerClock();
   if (!clockSyncHandle) {
     clockSyncHandle = setInterval(() => { void syncServerClock(); }, 60000);
   }
 
-  return onSnapshot(doc(db, "system", "attendanceSession"), snapshot => {
+  const sessionDocument = workspaceId
+    ? doc(db, "workspaces", workspaceId, "public", "session")
+    : doc(db, "system", "attendanceSession");
+
+  return onSnapshot(sessionDocument, snapshot => {
     currentSession = snapshot.exists() ? snapshot.data() : null;
     onChange?.(currentSession);
   }, error => {
