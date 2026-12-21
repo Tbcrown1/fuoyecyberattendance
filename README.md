@@ -18,6 +18,38 @@ A Firebase-backed attendance application for Federal University Oye-Ekiti. The e
 - A browser installation ID is associated with one matriculation number. Its server-side registration survives attendance record deletion.
 - Administrators can view records grouped by matriculation number, delete individual records, delete all attendance records, and export PDF/Excel reports.
 
+## Lecturer workspaces (new multi-tenant workflow)
+
+The lecturer workspace workflow is being introduced alongside the existing global administrator workflow. It is not a replacement for the legacy administrator dashboard.
+
+- A lecturer signs up with their name, department, email and password, or signs in to an existing lecturer account.
+- The backend provisions one workspace per Firebase Authentication UID. A lecturer cannot choose another user's workspace ID.
+- Each lecturer has independent location settings, active session state, attendance records, duplicate keys, request references, device registrations and student identity profiles.
+- The lecturer captures and saves their own lecture location, chooses a 2–10 minute session, then starts attendance.
+- The workspace dashboard generates a QR code and student link containing that lecturer's workspace identifier. Student submissions on that link are routed to that lecturer's active session.
+- The public QR page can read only the public session countdown document. Exact GPS coordinates, private session data, identity registries and duplicate keys are server-only.
+- Lecturer attendance records are returned in pages of up to 50 records in the current dashboard, with a Load More control.
+- A lecturer can delete only records belonging to their own workspace.
+
+Workspace data layout:
+
+```text
+workspaces/{lecturerUid}
+  members/{lecturerUid}
+  private/settings
+  private/session
+  public/session
+  attendance/{recordId}
+  attendanceKeys/{recordId}
+  requests/{requestHash}
+  deviceRegistrations/{deviceHash}
+  studentProfiles/{matricHash}
+```
+
+The owner UID is derived from the verified Firebase Authentication token on all lecturer-only callable operations. Student attendance is a public callable protected by App Check, an active session check, a server-side location-radius check, request idempotency and workspace-scoped duplicate/device/student consistency controls.
+
+The existing `attendance`, `system/*` and `admins/*` paths remain for the legacy administrator workflow. The two workflows are deliberately kept separate while existing live data and student access are preserved. Do not merge or deploy this branch until the Firestore Rules emulator tests, staging tests, UI regression tests and migration/release review are complete.
+
 ## Firebase security model
 
 ### Administrator authorization

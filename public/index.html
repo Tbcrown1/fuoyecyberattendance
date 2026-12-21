@@ -35,6 +35,75 @@
 
   <button id="adminSessionBtn" type="button">Open Admin Controls</button>
   <button id="viewDashboardBtn" type="button">View Attendance</button>
+
+  <section id="lecturerAccess" class="box" aria-labelledby="lecturerHeading">
+    <h3 id="lecturerHeading">Lecturer Workspace</h3>
+    <p>Sign in to manage your own courses, lecture location and attendance records.</p>
+    <form id="lecturerRegisterForm" novalidate>
+      <h4>Create a lecturer account</h4>
+      <input id="lecturerName" placeholder="Full name" autocomplete="name">
+      <input id="lecturerDepartment" placeholder="Department" autocomplete="organization">
+      <input id="lecturerEmail" type="email" placeholder="University or work email" autocomplete="email">
+      <input id="lecturerPassword" type="password" placeholder="Password (at least 6 characters)" autocomplete="new-password">
+      <button id="lecturerRegisterBtn" type="submit">Create My Workspace</button>
+    </form>
+    <hr>
+    <form id="lecturerLoginForm" novalidate>
+      <h4>Already have an account?</h4>
+      <input id="lecturerLoginEmail" type="email" placeholder="Email address" autocomplete="username">
+      <input id="lecturerLoginPassword" type="password" placeholder="Password" autocomplete="current-password">
+      <button id="lecturerLoginBtn" type="submit" class="secondary-btn">Sign In to My Workspace</button>
+    </form>
+    <button id="lecturerRecoverWorkspaceBtn" type="button" class="secondary-btn" hidden>Complete Workspace Setup</button>
+    <p id="lecturerAccessMessage" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="lecturerDashboard" class="box" style="display:none;" aria-labelledby="lecturerDashboardHeading">
+    <h3 id="lecturerDashboardHeading">My Lecturer Workspace</h3>
+    <p id="lecturerWelcome"></p>
+    <p><strong>Records loaded:</strong> <span id="lecturerCount">0</span></p>
+    <h4>Lecture location</h4>
+    <input id="lecturerLocationLabel" placeholder="Lecture room / location name">
+    <button id="lecturerCaptureLocation" type="button" class="secondary-btn">Use My Current Location</button>
+    <input id="lecturerLat" type="number" step="any" placeholder="Latitude" readonly>
+    <input id="lecturerLon" type="number" step="any" placeholder="Longitude" readonly>
+    <label for="lecturerRadius">Attendance radius</label>
+    <select id="lecturerRadius">
+      <option value="20">20 metres</option><option value="30">30 metres</option>
+      <option value="40">40 metres</option><option value="50">50 metres</option>
+    </select>
+    <button id="lecturerSaveLocation" type="button">Save My Lecture Location</button>
+    <p id="lecturerLocationStatus" role="status" aria-live="polite"></p>
+    <hr>
+    <h4>Attendance session</h4>
+    <label for="lecturerDuration">Session duration</label>
+    <select id="lecturerDuration">
+      <option value="2">2 minutes</option><option value="3">3 minutes</option>
+      <option value="4">4 minutes</option><option value="5" selected>5 minutes</option>
+      <option value="6">6 minutes</option><option value="7">7 minutes</option>
+      <option value="8">8 minutes</option><option value="9">9 minutes</option>
+      <option value="10">10 minutes</option>
+    </select>
+    <button id="lecturerStartSession" type="button">Start My Attendance</button>
+    <button id="lecturerStopSession" type="button" class="secondary-btn">Stop My Attendance</button>
+    <p id="lecturerSessionStatus" role="status" aria-live="polite"></p>
+    <div id="lecturerQrPanel" class="qr-panel" hidden>
+      <strong>Share this attendance link with your students</strong>
+      <div id="lecturerQrCode"></div>
+      <a id="lecturerQrLink" href="#" target="_blank" rel="noopener">Open student attendance page</a>
+    </div>
+    <hr>
+    <h4>Recent attendance</h4>
+    <button id="lecturerRefreshRecords" type="button" class="secondary-btn">Refresh Records</button>
+    <button id="lecturerExportExcel" type="button">Export Excel Report</button>
+    <button id="lecturerExportPdf" type="button" class="secondary-btn">Export PDF Report</button>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Name</th><th>Matric</th><th>Course</th><th>Time</th><th>Action</th></tr></thead>
+      <tbody id="lecturerAttendanceRows"></tbody>
+    </table></div>
+    <button id="lecturerLoadMore" type="button" class="secondary-btn" hidden>Load More</button>
+    <button id="lecturerLogout" type="button" class="secondary-btn">Sign Out</button>
+  </section>
   <section id="adminControls" class="box" style="display:none;">
     <h3>Attendance Controls</h3>
     <label for="attendanceDuration">Attendance duration</label>

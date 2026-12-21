@@ -37,6 +37,32 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+
+    // Lecturer workspaces are tenant boundaries. The workspace ID is the
+    // Firebase Auth UID; clients cannot create or mutate tenant data directly.
+    match /workspaces/{workspaceId} {
+      allow get: if signedIn() && request.auth.uid == workspaceId;
+      allow list, create, update, delete: if false;
+
+      // Attendance reads are limited to the owning lecturer. All writes,
+      // session changes and membership administration go through trusted Functions.
+      match /attendance/{attendanceId} {
+        allow read: if signedIn() && request.auth.uid == workspaceId;
+        allow create, update, delete: if false;
+      }
+
+      // Students may read only the public countdown/session state for a QR link.
+      // Exact GPS coordinates and private session data remain server-only.
+      match /public/session {
+        allow get: if true;
+        allow list, create, update, delete: if false;
+      }
+
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
     // Administrator registry and server-side anti-abuse/audit data are backend-only.
     match /admins/{uid} {
       allow read, write: if false;
