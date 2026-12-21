@@ -221,18 +221,21 @@ export const submitLecturerAttendance = onCall({ enforceAppCheck: true }, async 
   const faculty = cleanText(request.data?.faculty, "Faculty");
   const course = normalizeCourse(request.data?.course);
   const requestId = cleanText(request.data?.requestId, "Submission reference", 100);
+  const deviceId = cleanText(request.data?.deviceId, "Device reference", 200);
   const lat = Number(request.data?.latitude), lon = Number(request.data?.longitude);
   if (!validCoordinates(lat, lon)) throw new HttpsError("invalid-argument", "Your current location could not be verified.");
 
   const dayKey = nigeriaDay();
-  const recordId = hash(`${dayKey}| ${matric} | ${course}`.replace(/ /g, ""));
+  const recordId = hash(`${dayKey}|${matric}|${course}`);
   const recordRef = workspaceRef(uid).collection("attendance").doc(recordId);
   const keyRef = workspaceRef(uid).collection("attendanceKeys").doc(recordId);
   const requestRef = workspaceRef(uid).collection("requests").doc(hash(requestId));
+  const deviceRef = workspaceRef(uid).collection("deviceRegistrations").doc(hash(deviceId));
+  const studentRef = workspaceRef(uid).collection("studentProfiles").doc(hash(matric));
   const outcome = await firestore().runTransaction(async tx => {
-    const [pub, priv, existing, key, priorRequest] = await Promise.all([
+    const [pub, priv, existing, key, priorRequest, device, student] = await Promise.all([
       tx.get(publicSessionRef(uid)), tx.get(privateSessionRef(uid)),
-      tx.get(recordRef), tx.get(keyRef), tx.get(requestRef)
+      tx.get(recordRef), tx.get(keyRef), tx.get(requestRef), tx.get(deviceRef), tx.get(studentRef)
     ]);
     const session = pub.data(), expires = session?.expiresAt;
     if (!pub.exists || session?.active !== true || !expires?.toMillis ||
@@ -245,10 +248,28 @@ export const submitLecturerAttendance = onCall({ enforceAppCheck: true }, async 
       throw new HttpsError("permission-denied", "You are outside this lecture's authorised attendance area.");
     }
     if (priorRequest.exists) return { duplicate: true, message: "Your submission has already been received." };
+    if (device.exists && device.data()?.matricNormalized !== matric) {
+      throw new HttpsError("already-exists", "This device has already been associated with another student in this lecturer's workspace.");
+    }
+    if (student.exists) {
+      const profile = student.data()!;
+      if (String(profile.name).trim().toUpperCase() !== name.toUpperCase() ||
+          String(profile.department).trim().toUpperCase() !== department.toUpperCase() ||
+          String(profile.faculty).trim().toUpperCase() !== faculty.toUpperCase()) {
+        throw new HttpsError("failed-precondition", "These student details do not match the existing matriculation profile.");
+      }
+    }
     if (key.exists || existing.exists) {
       tx.create(requestRef, { requestIdHash: hash(requestId), createdAt: FieldValue.serverTimestamp() });
       return { duplicate: true, message: "Attendance has already been recorded for this course today." };
     }
+    if (!device.exists) tx.create(deviceRef, {
+      matricNormalized: matric, createdAt: FieldValue.serverTimestamp()
+    });
+    if (!student.exists) tx.create(studentRef, {
+      matricNormalized: matric, name, department, faculty,
+      createdAt: FieldValue.serverTimestamp()
+    });
     tx.create(recordRef, {
       name, matric, department, faculty, course, dayKey,
       sessionId: session.sessionId, latitude: lat, longitude: lon,
