@@ -4,7 +4,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
 function firestore() { return getFirestore(); }
 
-function requireLecturer(request: CallableRequest<unknown>): string {
+function requireLecturer(request: CallableRequest<Record<string, unknown>>): string {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Please sign in with your lecturer account.");
   return uid;
