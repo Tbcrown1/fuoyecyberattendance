@@ -33,14 +33,33 @@ export const createLecturerWorkspace = onCall({ enforceAppCheck: true }, async r
   const ownerRef = firestore().doc(`workspaces/${uid}/members/${uid}`);
 
   const created = await firestore().runTransaction(async transaction => {
-    const existing = await transaction.get(workspaceRef);
+    const [existing, ownerMembership] = await Promise.all([
+      transaction.get(workspaceRef),
+      transaction.get(ownerRef)
+    ]);
     if (existing.exists) {
       if (existing.data()?.ownerUid !== uid) {
         throw new HttpsError("permission-denied", "This workspace is not owned by your account.");
       }
+      // Repair a missing owner membership without changing an existing workspace profile.
+      if (!ownerMembership.exists) {
+        transaction.create(ownerRef, {
+          uid,
+          role: "owner",
+          status: "active",
+          createdAt: FieldValue.serverTimestamp()
+        });
+      } else if (ownerMembership.data()?.uid !== uid ||
+          ownerMembership.data()?.role !== "owner" ||
+          ownerMembership.data()?.status !== "active") {
+        throw new HttpsError("permission-denied", "Your lecturer workspace membership is not valid.");
+      }
       return false;
     }
 
+    if (ownerMembership.exists) {
+      throw new HttpsError("failed-precondition", "An incomplete lecturer membership exists. Please contact the system administrator.");
+    }
     transaction.create(workspaceRef, {
       ownerUid: uid,
       ownerEmail: email,
