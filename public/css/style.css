@@ -386,3 +386,97 @@ select {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
+
+
+/* Lecturer workspace additions: retain the existing visual language and controls. */
+#lecturerAccess,
+#lecturerDashboard {
+  width: min(620px, 100%);
+  text-align: left;
+}
+
+#lecturerAccess h3,
+#lecturerDashboard h3,
+#lecturerAccess h4,
+#lecturerDashboard h4 {
+  text-align: center;
+}
+
+#lecturerAccess p,
+#lecturerDashboard p {
+  line-height: 1.5;
+}
+
+#lecturerAccess hr,
+#lecturerDashboard hr {
+  border: 0;
+  border-top: 1px solid #e5e7eb;
+  margin: 20px 0;
+}
+
+#lecturerDashboard label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#lecturerDashboard select {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #ccd3dc;
+  border-radius: 7px;
+  background: #fff;
+  font-size: 15px;
+}
+
+#lecturerQrPanel {
+  text-align: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 16px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+
+#lecturerQrPanel[hidden] {
+  display: none;
+}
+
+#lecturerQrCode {
+  display: flex;
+  justify-content: center;
+  margin: 14px auto;
+}
+
+#lecturerQrLink {
+  color: #2563eb;
+  font-size: 13px;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+#lecturerDashboard table {
+  width: 100%;
+  min-width: 520px;
+}
+
+#lecturerDashboard th,
+#lecturerDashboard td {
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  #lecturerAccess,
+  #lecturerDashboard {
+    padding: 16px;
+  }
+
+  #lecturerDashboard table {
+    min-width: 480px;
+  }
+}
