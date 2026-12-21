@@ -11,7 +11,7 @@ function requireLecturer(request: CallableRequest<Record<string, unknown>>): str
 }
 
 function cleanText(value: unknown, label: string, maxLength = 120): string {
-  const result = String(value ?? "").trim().replace(/\\s+/g, " ");
+  const result = String(value ?? "").trim().replace(/\s+/g, " ");
   if (!result || result.length > maxLength) {
     throw new HttpsError("invalid-argument", `${label} is required and must be ${maxLength} characters or fewer.`);
   }
