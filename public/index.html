@@ -60,7 +60,7 @@
   <section id="lecturerDashboard" class="box" style="display:none;" aria-labelledby="lecturerDashboardHeading">
     <h3 id="lecturerDashboardHeading">My Lecturer Workspace</h3>
     <p id="lecturerWelcome"></p>
-    <p><strong>My student attendance</strong> <span id="lecturerCount">0</span></p>
+    <p><strong>Records loaded:</strong> <span id="lecturerCount">0</span></p>
     <h4>Lecture location</h4>
     <input id="lecturerLocationLabel" placeholder="Lecture room / location name">
     <button id="lecturerCaptureLocation" type="button" class="secondary-btn">Use My Current Location</button>
@@ -94,6 +94,8 @@
     <hr>
     <h4>Recent attendance</h4>
     <button id="lecturerRefreshRecords" type="button" class="secondary-btn">Refresh Records</button>
+    <button id="lecturerExportExcel" type="button">Export Excel Report</button>
+    <button id="lecturerExportPdf" type="button" class="secondary-btn">Export PDF Report</button>
     <div class="table-scroll"><table>
       <thead><tr><th>Name</th><th>Matric</th><th>Course</th><th>Time</th><th>Action</th></tr></thead>
       <tbody id="lecturerAttendanceRows"></tbody>
