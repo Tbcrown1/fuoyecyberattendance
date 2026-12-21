@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "feat/**"]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  functions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - name: Install root dependencies
+        run: npm ci
+      - name: Install Cloud Functions dependencies
+        run: npm ci --prefix functions
+      - name: Build Cloud Functions
+        run: npm run functions:build
+      - name: Type-check Cloud Functions
+        run: npm run lint --prefix functions
