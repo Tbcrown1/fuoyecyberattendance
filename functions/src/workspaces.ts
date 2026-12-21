@@ -2,7 +2,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
-const db = getFirestore();
+function firestore() { return getFirestore(); }
 
 function requireLecturer(request: CallableRequest<unknown>): string {
   const uid = request.auth?.uid;
@@ -29,10 +29,10 @@ export const createLecturerWorkspace = onCall({ enforceAppCheck: true }, async r
 
   const displayName = cleanText(request.data?.displayName, "Lecturer name");
   const department = cleanText(request.data?.department, "Department");
-  const workspaceRef = db.doc(`workspaces/${uid}`);
-  const ownerRef = db.doc(`workspaces/${uid}/members/${uid}`);
+  const workspaceRef = firestore().doc(`workspaces/${uid}`);
+  const ownerRef = firestore().doc(`workspaces/${uid}/members/${uid}`);
 
-  const created = await db.runTransaction(async transaction => {
+  const created = await firestore().runTransaction(async transaction => {
     const existing = await transaction.get(workspaceRef);
     if (existing.exists) {
       if (existing.data()?.ownerUid !== uid) {
@@ -67,8 +67,8 @@ export const createLecturerWorkspace = onCall({ enforceAppCheck: true }, async r
 export const getLecturerWorkspace = onCall({ enforceAppCheck: true }, async request => {
   const uid = requireLecturer(request);
   const [workspace, membership] = await Promise.all([
-    db.doc(`workspaces/${uid}`).get(),
-    db.doc(`workspaces/${uid}/members/${uid}`).get()
+    firestore().doc(`workspaces/${uid}`).get(),
+    firestore().doc(`workspaces/${uid}/members/${uid}`).get()
   ]);
 
   if (!workspace.exists || workspace.data()?.ownerUid !== uid ||
