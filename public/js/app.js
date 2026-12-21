@@ -1,5 +1,6 @@
 import { httpsCallable, functions } from "./firebase.js";
 import { initAdmin } from "./admin.js";
+import { initLecturer } from "./lecturer.js";
 import {
   subscribeToAttendanceSession,
   getSession,
@@ -33,6 +34,7 @@ const editAttendanceBtn = $("editAttendanceBtn");
 let session = null;
 let pendingAttendance = null;
 let submissionInProgress = false;
+const lecturerWorkspaceId = new URLSearchParams(window.location.search).get("workspace");
 
 function setInputsEnabled(enabled) {
   ["name", "matric", "department", "faculty", "course"].forEach(id => {
@@ -211,9 +213,10 @@ async function finalSubmit() {
 
     reviewStatus.textContent = "Submitting attendance securely...";
 
-    const submit = httpsCallable(functions, "submitAttendance");
+    const submit = httpsCallable(functions, lecturerWorkspaceId ? "submitLecturerAttendance" : "submitAttendance");
 
     const result = await submit({
+      ...(lecturerWorkspaceId ? { workspaceId: lecturerWorkspaceId } : {}),
       name: pendingAttendance.name,
       matric: pendingAttendance.matric,
       department: pendingAttendance.department,
@@ -264,11 +267,19 @@ editAttendanceBtn.addEventListener("click", editAttendance);
 finalSubmitBtn.addEventListener("click", finalSubmit);
 
 initAdmin();
+initLecturer();
+
+if (lecturerWorkspaceId) {
+  $("lecturerAccess").style.display = "none";
+  $("lecturerDashboard").style.display = "none";
+  $("adminSessionBtn").style.display = "none";
+  $("viewDashboardBtn").style.display = "none";
+}
 
 subscribeToAttendanceSession(next => {
   session = next;
   updateSessionUI(next);
-});
+}, lecturerWorkspaceId);
 
 startTimer(timer, () => {
   updateSessionUI(getSession());
@@ -277,7 +288,7 @@ startTimer(timer, () => {
 const qrContainer = $("attendanceQrCode");
 const qrUrl = $("attendanceQrUrl");
 if (qrContainer && qrUrl) {
-  const attendanceUrl = window.location.origin + window.location.pathname;
+  const attendanceUrl = window.location.origin + window.location.pathname + window.location.search;
   qrUrl.textContent = attendanceUrl;
   const drawQr = () => {
     if (window.QRCode && !qrContainer.dataset.generated) {
