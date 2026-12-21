@@ -51,6 +51,13 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
 
+      // Students may read only the public countdown/session state for a QR link.
+      // Exact GPS coordinates and private session data remain server-only.
+      match /public/session {
+        allow get: if true;
+        allow list, create, update, delete: if false;
+      }
+
       match /{document=**} {
         allow read, write: if false;
       }
