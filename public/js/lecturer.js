@@ -244,6 +244,94 @@ async function loadRecords(reset = false) {
   $("lecturerLoadMore").hidden = !recordsCursor;
 }
 
+async function getAllRecordsForExport() {
+  const all = [];
+  let cursor = null;
+  do {
+    const result = await httpsCallable(functions, "listLecturerAttendance")({ pageSize: 100, cursor });
+    all.push(...(result.data?.records || []));
+    cursor = result.data?.nextCursor || null;
+    if (all.length > 20000) throw new Error("This report contains more than 20,000 records. Please export a smaller reporting period.");
+  } while (cursor);
+  return all;
+}
+
+function loadExportLibrary(src, id, ready) {
+  return new Promise((resolve, reject) => {
+    if (ready()) return resolve();
+    const existing = document.getElementById(id);
+    if (existing) {
+      existing.addEventListener("load", resolve, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Unable to load the report library.")), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Unable to load the report library."));
+    document.head.appendChild(script);
+  });
+}
+
+async function exportLecturerExcel() {
+  setBusy("lecturerExportExcel", true, "Preparing Excel report...");
+  try {
+    const data = await getAllRecordsForExport();
+    if (!data.length) throw new Error("There are no attendance records to export yet.");
+    await loadExportLibrary(
+      "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
+      "lecturer-sheetjs-library", () => Boolean(window.XLSX)
+    );
+    const rows = data.map((record, index) => ({
+      No: index + 1, "Full Name": record.name, "Matric Number": record.matric,
+      Department: record.department, Faculty: record.faculty,
+      "Course Code": record.course, Date: record.dayKey, Time: record.time
+    }));
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Attendance");
+    XLSX.writeFile(workbook, "FUOYE_Lecturer_Attendance.xlsx");
+    message("lecturerSessionStatus", `Excel report exported (${data.length} records).`);
+  } catch (error) {
+    window.alert(error?.message || "Unable to export Excel report.");
+  } finally {
+    setBusy("lecturerExportExcel", false);
+  }
+}
+
+async function exportLecturerPdf() {
+  setBusy("lecturerExportPdf", true, "Preparing PDF report...");
+  try {
+    const data = await getAllRecordsForExport();
+    if (!data.length) throw new Error("There are no attendance records to export yet.");
+    await loadExportLibrary(
+      "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
+      "lecturer-jspdf-library", () => Boolean(window.jspdf)
+    );
+    const pdf = new window.jspdf.jsPDF();
+    let y = 12;
+    pdf.setFontSize(13);
+    pdf.text("FEDERAL UNIVERSITY OYE - EKITI", 10, y);
+    y += 8;
+    pdf.text("LECTURER ATTENDANCE REPORT", 10, y);
+    y += 10;
+    pdf.setFontSize(9);
+    for (const record of data) {
+      const line = `${record.matric} | ${record.name} | ${record.course} | ${record.dayKey} | ${record.time}`;
+      const lines = pdf.splitTextToSize(line, 185);
+      if (y + lines.length * 5 > 280) { pdf.addPage(); y = 12; }
+      pdf.text(lines, 10, y);
+      y += lines.length * 5 + 2;
+    }
+    pdf.save("FUOYE_Lecturer_Attendance.pdf");
+    message("lecturerSessionStatus", `PDF report exported (${data.length} records).`);
+  } catch (error) {
+    window.alert(error?.message || "Unable to export PDF report.");
+  } finally {
+    setBusy("lecturerExportPdf", false);
+  }
+}
+
 async function logout() {
   unsubscribeSession?.();
   unsubscribeSession = null;
@@ -265,6 +353,8 @@ export function initLecturer() {
   $("lecturerStartSession").addEventListener("click", startSession);
   $("lecturerStopSession").addEventListener("click", stopSession);
   $("lecturerRefreshRecords").addEventListener("click", () => loadRecords(true).catch(error => message("lecturerSessionStatus", error.message)));
+  $("lecturerExportExcel").addEventListener("click", exportLecturerExcel);
+  $("lecturerExportPdf").addEventListener("click", exportLecturerPdf);
   $("lecturerLoadMore").addEventListener("click", () => loadRecords(false).catch(error => message("lecturerSessionStatus", error.message)));
   $("lecturerLogout").addEventListener("click", () => logout().catch(error => window.alert(error.message)));
 }
