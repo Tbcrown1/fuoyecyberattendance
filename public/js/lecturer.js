@@ -61,9 +61,14 @@ async function register(event) {
     await openWorkspace();
   } catch (error) {
     console.error("Lecturer registration failed:", error);
-    message("lecturerAccessMessage", error?.code === "auth/email-already-in-use"
-      ? "This email already has an account. Use the sign-in section instead."
-      : (error?.message || "Unable to create your workspace. Please try again."));
+    if (auth.currentUser) {
+      $("lecturerRecoverWorkspaceBtn").hidden = false;
+      message("lecturerAccessMessage", "Your account was created and remains signed in, but workspace setup did not finish. Confirm your name and department above, then choose Complete Workspace Setup.");
+    } else {
+      message("lecturerAccessMessage", error?.code === "auth/email-already-in-use"
+        ? "This email already has an account. Use the sign-in section instead."
+        : (error?.message || "Unable to create your workspace. Please try again."));
+    }
   } finally {
     setBusy("lecturerRegisterBtn", false);
   }
@@ -83,14 +88,45 @@ async function login(event) {
     await signInWithEmailAndPassword(auth, email, password);
     await openWorkspace();
     message("lecturerAccessMessage", "");
+    $("lecturerRecoverWorkspaceBtn").hidden = true;
   } catch (error) {
-    console.error("Lecturer sign-in failed:", error);
-    await signOut(auth).catch(() => {});
-    message("lecturerAccessMessage", error?.code === "auth/invalid-credential"
-      ? "Email or password is incorrect."
-      : (error?.message || "Unable to open this lecturer workspace."));
+    console.error("Lecturer sign-in/workspace opening failed:", error);
+    if (error?.code === "auth/invalid-credential") {
+      await signOut(auth).catch(() => {});
+      message("lecturerAccessMessage", "Email or password is incorrect.");
+    } else if (auth.currentUser && ["functions/permission-denied", "functions/failed-precondition", "functions/not-found"].includes(error?.code)) {
+      $("lecturerRecoverWorkspaceBtn").hidden = false;
+      message("lecturerAccessMessage", "Your account is signed in, but its workspace is not ready. Enter your name and department above, then choose Complete Workspace Setup.");
+    } else {
+      message("lecturerAccessMessage", error?.message || "Unable to open your workspace. Your sign-in is retained; please retry.");
+    }
   } finally {
     setBusy("lecturerLoginBtn", false);
+  }
+}
+
+async function recoverWorkspace() {
+  if (!auth.currentUser) {
+    message("lecturerAccessMessage", "Please sign in first, then complete workspace setup.");
+    return;
+  }
+  const displayName = $("lecturerName").value.trim();
+  const department = $("lecturerDepartment").value.trim();
+  if (!displayName || !department) {
+    message("lecturerAccessMessage", "Enter your full name and department in the account details above before continuing.");
+    return;
+  }
+  setBusy("lecturerRecoverWorkspaceBtn", true, "Completing setup...");
+  try {
+    await provisionWorkspace(displayName, department);
+    await openWorkspace();
+    $("lecturerRecoverWorkspaceBtn").hidden = true;
+    message("lecturerAccessMessage", "Your lecturer workspace is ready.");
+  } catch (error) {
+    console.error("Workspace recovery failed:", error);
+    message("lecturerAccessMessage", error?.message || "Workspace setup is still unavailable. Your account remains signed in; please retry.");
+  } finally {
+    setBusy("lecturerRecoverWorkspaceBtn", false);
   }
 }
 
@@ -347,6 +383,7 @@ async function logout() {
 
 export function initLecturer() {
   $("lecturerRegisterForm").addEventListener("submit", register);
+  $("lecturerRecoverWorkspaceBtn").addEventListener("click", recoverWorkspace);
   $("lecturerLoginForm").addEventListener("submit", login);
   $("lecturerCaptureLocation").addEventListener("click", captureLocation);
   $("lecturerSaveLocation").addEventListener("click", saveLocation);
