@@ -44,6 +44,10 @@ before(async () => {
     await setDoc(doc(db, "system/attendanceSession"), { active: true });
     await setDoc(doc(db, "system/attendanceLocation"), { latitude: 6.5 });
     await setDoc(doc(db, "system/attendanceSessionPrivate"), { latitude: 6.5 });
+    await setDoc(doc(db, "workspaces/lecturer-1"), { ownerUid: "lecturer-1", status: "active" });
+    await setDoc(doc(db, "workspaces/lecturer-1/attendance/record-1"), { name: "Lecturer One Student" });
+    await setDoc(doc(db, "workspaces/lecturer-2"), { ownerUid: "lecturer-2", status: "active" });
+    await setDoc(doc(db, "workspaces/lecturer-2/attendance/record-2"), { name: "Lecturer Two Student" });
   });
 });
 
@@ -137,4 +141,26 @@ test("Server-side security and audit collections are inaccessible", async () => 
     await assertFails(getDoc(doc(db, path)));
     await assertFails(setDoc(doc(db, path), { test: true }));
   }
+});
+
+test("Lecturer workspace data is isolated by authenticated UID", async () => {
+  const lecturerOne = env.authenticatedContext("lecturer-1").firestore();
+  const lecturerTwo = env.authenticatedContext("lecturer-2").firestore();
+  const outsider = env.authenticatedContext("ordinary-user").firestore();
+
+  await assertSucceeds(getDoc(doc(lecturerOne, "workspaces/lecturer-1")));
+  await assertFails(getDoc(doc(lecturerOne, "workspaces/lecturer-2")));
+  await assertFails(getDoc(doc(outsider, "workspaces/lecturer-1")));
+
+  await assertSucceeds(getDoc(doc(lecturerOne, "workspaces/lecturer-1/attendance/record-1")));
+  await assertFails(getDoc(doc(lecturerOne, "workspaces/lecturer-2/attendance/record-2")));
+  await assertSucceeds(getDoc(doc(lecturerTwo, "workspaces/lecturer-2/attendance/record-2")));
+});
+
+test("Lecturers cannot create or modify workspace data directly", async () => {
+  const db = env.authenticatedContext("lecturer-1").firestore();
+
+  await assertFails(setDoc(doc(db, "workspaces/lecturer-1"), { ownerUid: "attacker" }));
+  await assertFails(setDoc(doc(db, "workspaces/lecturer-1/attendance/fake"), { name: "Injected" }));
+  await assertFails(deleteDoc(doc(db, "workspaces/lecturer-1/attendance/record-1")));
 });
