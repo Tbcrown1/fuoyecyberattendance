@@ -631,3 +631,6 @@ export const deleteAllAttendance = onCall(
     }
   }
 );
+
+// Lecturer workspace provisioning is isolated from the legacy global admin workflow.
+export { createLecturerWorkspace, getLecturerWorkspace } from "./workspaces";
