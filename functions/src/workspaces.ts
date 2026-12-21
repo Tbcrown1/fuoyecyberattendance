@@ -286,12 +286,18 @@ export const submitLecturerAttendance = onCall({ enforceAppCheck: true }, async 
 export const listLecturerAttendance = onCall({ enforceAppCheck: true }, async request => {
   const uid = requireLecturer(request);
   await requireOwner(uid);
-  const pageSize = Math.min(100, Math.max(1, Number(request.data?.pageSize ?? 50)));
+  const requestedPageSize = Number(request.data?.pageSize ?? 50);
+  const pageSize = Number.isInteger(requestedPageSize) && requestedPageSize >= 1
+    ? Math.min(100, requestedPageSize) : 50;
   const cursor = request.data?.cursor;
   let q = workspaceRef(uid).collection("attendance").orderBy("createdAt", "desc").limit(pageSize + 1);
-  if (cursor && typeof cursor === "string") {
+  if (cursor !== undefined && cursor !== null) {
+    if (typeof cursor !== "string" || !cursor.trim() || cursor.length > 1500) {
+      throw new HttpsError("invalid-argument", "Invalid attendance page cursor.");
+    }
     const cursorDoc = await workspaceRef(uid).collection("attendance").doc(cursor).get();
-    if (cursorDoc.exists) q = q.startAfter(cursorDoc);
+    if (!cursorDoc.exists) throw new HttpsError("invalid-argument", "The attendance page cursor has expired. Refresh the records and try again.");
+    q = q.startAfter(cursorDoc);
   }
   const page = await q.get();
   const hasMore = page.docs.length > pageSize;
