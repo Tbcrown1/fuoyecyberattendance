@@ -41,6 +41,9 @@ function open({ title, message, tone = "info", confirmText = "OK", cancelText = 
     overlay.classList.add("show");
     overlay.setAttribute("aria-hidden", "false");
     // Destructive dialogs start on Cancel.
-    setTimeout(() => (requireText ? input : tone === "danger" && cancelText ? cancel : ok).focus(), 50);
+    setTimeout(() => {
+      (requireText ? input : tone === "danger" && cancelText ? cancel : ok).focus({ preventScroll: true });
+      overlay.firstElementChild.scrollTop = 0; // long documents start at the top
+    }, 50);
   });
 }

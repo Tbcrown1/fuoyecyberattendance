@@ -7,6 +7,7 @@ import { normalizeMatric, normalizeCourse, isValidCourseCode } from "./utils.js"
 import { subscribeToAttendanceSession, clearSession, isSessionActive } from "./session.js";
 import { showAttendanceLink } from "./qr.js";
 import { showDialog } from "./dialog.js";
+import { initLegalLinks } from "./legal.js";
 import { buildPdf, buildDocx } from "./reports.js";
 
 let unsubscribeAttendance = null;
@@ -21,6 +22,7 @@ const notify = (title, message, tone = "info") => showDialog({ title, message, t
 const $ = id => document.getElementById(id);
 
 export function initAdmin() {
+  initLegalLinks();
   $("authForm").addEventListener("submit", event => {
     event.preventDefault();
     if (authMode === "register") register();
@@ -65,8 +67,13 @@ export function initAdmin() {
         console.error(error);
       }
     }
-    $("loginBox").style.display = "block";
+    showSignInPage();
   });
+}
+
+function showSignInPage() {
+  $("loginBox").style.display = "block";
+  $("legalLinks").hidden = false;
 }
 
 function setAuthMode(mode) {
@@ -182,6 +189,7 @@ export function showWorkspaceSession(session) {
 
 async function openWorkspace() {
   $("loginBox").style.display = "none";
+  $("legalLinks").hidden = true;
   $("attendanceView").style.display = "block";
   $("dashboard").style.display = "block";
   $("adminControls").style.display = "block";
@@ -397,7 +405,7 @@ async function logoutAdmin() {
   await waitForAuthPopup(900);
 
   hideAdminAuthPopup();
-  $("loginBox").style.display = "block";
+  showSignInPage();
   $("loginMsg").textContent = "";
   logoutButton.disabled = false;
 }
