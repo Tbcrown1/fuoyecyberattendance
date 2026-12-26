@@ -318,7 +318,7 @@ export const stopAttendanceSession = onCall({ enforceAppCheck: true }, async req
 });
 
 // Higher ceiling than the other functions: many classes submit at the same moment.
-export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 50 }, async request => {
+export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 20 }, async request => {
   const data = request.data ?? {};
   const lecturerId = requireLecturerId(data.lecturerId);
   const sessionRef = sessionDoc(lecturerId);
