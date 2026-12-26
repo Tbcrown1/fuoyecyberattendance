@@ -144,7 +144,7 @@ export const getAdminStatus = onCall({ enforceAppCheck: true }, async request =>
 });
 
 // Public server clock used only to improve client countdown accuracy.
-export const getAttendanceClock = onCall({ enforceAppCheck: true }, async () => {
+export const getAttendanceClock = onCall({ enforceAppCheck: true, maxInstances: 20 }, async () => {
   return { serverNow: Timestamp.now().toMillis() };
 });
 
@@ -317,7 +317,8 @@ export const stopAttendanceSession = onCall({ enforceAppCheck: true }, async req
   return { ok: true, ...result };
 });
 
-export const submitAttendance = onCall({ enforceAppCheck: true }, async request => {
+// Higher ceiling than the other functions: many classes submit at the same moment.
+export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 50 }, async request => {
   const data = request.data ?? {};
   const lecturerId = requireLecturerId(data.lecturerId);
   const sessionRef = sessionDoc(lecturerId);
