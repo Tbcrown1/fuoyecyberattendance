@@ -15,7 +15,9 @@ import {
   updateDoc,
   deleteDoc,
   collection,
-  getDocs
+  getDocs,
+  query,
+  where
 } from "firebase/firestore";
 
 const projectId = "demo-fuoye-cyberattendance";
@@ -152,4 +154,14 @@ test("Nobody can list sessions to discover lecturers", async () => {
   for (const db of [env.unauthenticatedContext().firestore(), env.authenticatedContext("admin-1", verified).firestore()]) {
     await assertFails(getDocs(collection(db, "sessions")));
   }
+});
+
+test("A lecturer can list only their own records", async () => {
+  const owner = env.authenticatedContext("admin-1", verified).firestore();
+  const other = env.authenticatedContext("lecturer-2", verified).firestore();
+  const mine = db => query(collection(db, "attendance"), where("lecturerId", "==", "admin-1"));
+
+  await assertSucceeds(getDocs(mine(owner)));
+  await assertFails(getDocs(mine(other)));
+  await assertFails(getDocs(collection(owner, "attendance")));
 });

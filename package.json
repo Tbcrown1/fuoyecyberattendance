@@ -2,6 +2,8 @@
   "name": "fuoye-cyber-attendance",
   "private": true,
   "scripts": {
+    "test": "node --experimental-strip-types --import ./tests/support/register.mjs --test tests/backend.test.mjs tests/consistency.test.mjs tests/reports.test.mjs tests/course-code-validation.test.mjs",
+    "test:e2e": "node tests/e2e/pages.e2e.cjs",
     "functions:install": "npm --prefix functions install",
     "test:rules": "firebase emulators:exec --only firestore --project demo-fuoye-cyberattendance \"node --test tests/firestore-rules.test.mjs\"",
     "functions:build": "npm --prefix functions run build",
