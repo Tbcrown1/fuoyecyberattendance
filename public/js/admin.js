@@ -7,6 +7,7 @@ import { normalizeMatric, normalizeCourse, isValidCourseCode } from "./utils.js"
 import { subscribeToAttendanceSession, clearSession, isSessionActive } from "./session.js";
 import { showAttendanceLink } from "./qr.js";
 import { showDialog } from "./dialog.js";
+import { buildPdf, buildDocx } from "./reports.js";
 
 let unsubscribeAttendance = null;
 let unsubscribeSession = null;
@@ -44,6 +45,7 @@ export function initAdmin() {
   $("saveLocationBtn").addEventListener("click", saveLocation);
   $("captureLocationBtn").addEventListener("click", captureLocation);
   $("exportPdfBtn").addEventListener("click", exportPDF);
+  $("exportWordBtn").addEventListener("click", exportWord);
   $("exportExcelBtn").addEventListener("click", exportExcel);
   $("search").addEventListener("input", searchData);
   $("dashboard").addEventListener("click", event => {
@@ -791,43 +793,30 @@ async function exportExcel() {
   }
 }
 
-async function exportPDF() {
+function downloadFile(bytes, type, filename) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+async function exportReport(label, build, type, extension) {
   if (!allData.length) {
     await notify("Export", "No attendance data available");
     return;
   }
-
   try {
-    await loadScriptOnce(
-      "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
-      "jspdf-library"
-    );
-
-    const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF();
-    let y = 10;
-
-    pdf.setFontSize(14);
-    pdf.text("CYBER ATTENDANCE REPORT", 10, y);
-    y += 10;
-
-    for (const record of getExportRows()) {
-      const line = `${normalizeMatric(record.matric)} | ${record.name} | ${record.department} | ${record.course}${record.courseTitle ? ` - ${record.courseTitle}` : ""} | ${record.time}`;
-      const wrapped = pdf.splitTextToSize(line, 185);
-
-      if (y > 270) {
-        pdf.addPage();
-        y = 10;
-      }
-
-      pdf.setFontSize(9);
-      pdf.text(wrapped, 10, y);
-      y += 5 * wrapped.length;
-    }
-
-    pdf.save("Cyber_Attendance_Report.pdf");
+    downloadFile(build(allData), type, `Cyber_Attendance_Report.${extension}`);
   } catch (error) {
     console.error(error);
-    await notify("Export", "Unable to export PDF report.");
+    await notify("Export", `Unable to export ${label} report.`, "error");
   }
 }
+
+const exportPDF = () => exportReport("PDF", buildPdf, "application/pdf", "pdf");
+const exportWord = () => exportReport("Word", buildDocx,
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx");
