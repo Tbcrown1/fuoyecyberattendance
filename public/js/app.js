@@ -1,6 +1,7 @@
 import { httpsCallable, functions } from "./firebase.js";
 import { initAdmin, showWorkspaceSession } from "./admin.js";
 import { showDialog } from "./dialog.js";
+import { initLegalLinks } from "./legal.js";
 import { showAttendanceLink } from "./qr.js";
 import {
   subscribeToAttendanceSession,
@@ -354,6 +355,10 @@ startTimer(timer, () => {
 if (lecturerId) {
   $("attendanceView").style.display = "block";
   setInputsEnabled(false);
+  // Students see only the Privacy Policy, since it is their data being collected.
+  initLegalLinks();
+  ["aboutLink", "termsLink", "contactLink"].forEach(id => { $(id).hidden = true; });
+  $("legalLinks").hidden = false;
   if (/^[A-Za-z0-9_-]{1,128}$/.test(lecturerId)) {
     subscribeToAttendanceSession(lecturerId, updateSessionUI);
     showAttendanceLink(window.location.href);
