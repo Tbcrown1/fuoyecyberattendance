@@ -43,6 +43,7 @@ export function initAdmin() {
   });
   $("copyLinkBtn").addEventListener("click", copyAttendanceLink);
   $("deleteAllBtn").addEventListener("click", deleteAllRecords);
+  $("resetStudentBtn").addEventListener("click", resetStudentDetails);
   $("deployTimerBtn").addEventListener("click", deployConfiguredSession);
   $("stopAttendanceBtn").addEventListener("click", stopAttendanceSession);
   $("saveLocationBtn").addEventListener("click", saveLocation);
@@ -716,6 +717,29 @@ async function deleteRecord(id) {
   } catch (error) {
     console.error(error);
     await notify("Not Deleted", error?.message || "Unable to delete attendance.", "error");
+  }
+}
+
+async function resetStudentDetails() {
+  const matric = await showDialog({
+    title: "Reset a Student",
+    message: "Use this when a student is told their details do not match, or their phone belongs to another student.\n\nFirst confirm who they are. Their saved name and phone link in your workspace will be cleared. Attendance records are not changed.",
+    askText: "Matric number",
+    confirmText: "Reset Student",
+    cancelText: "Cancel"
+  });
+  if (!matric) return;
+
+  try {
+    const result = await httpsCallable(functions, "resetStudent")({ matric });
+    if (result.data?.removed) {
+      await notify("Student Reset", `${matric.toUpperCase()} can now submit again with the correct details.`, "success");
+    } else {
+      await notify("Nothing Saved", `No details are saved for ${matric.toUpperCase()} in your workspace. Check the matric number.`);
+    }
+  } catch (error) {
+    console.error(error);
+    await notify("Not Reset", error?.message || "Unable to reset this student.", "error");
   }
 }
 

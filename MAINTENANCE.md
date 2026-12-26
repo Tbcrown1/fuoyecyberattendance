@@ -31,8 +31,7 @@ Deploy the backend before pushing whenever both changed.
 ## Troubleshooting
 
 - Errors: Firebase Console > Functions > Logs, or `firebase functions:log`.
-- "Details do not match the established matriculation profile": confirm the student's identity, then in Firestore delete their document in `studentProfiles` (filter `matricNormalized`).
-- "Device already associated": delete the matching document in `deviceRegistrations`.
+- "Details do not match" or "Device already associated": after confirming identity, the lecturer uses "Reset a Student's Details" in their dashboard.
 - Deploy fails on CPU quota: lower `maxInstances` in `functions/src/index.ts` (the current limit is 20 per function).
 - Clean-up: Google Cloud > Cloud Scheduler shows the daily job; its result is in the function logs.
 

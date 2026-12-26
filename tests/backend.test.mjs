@@ -74,6 +74,33 @@ test("a device or matric number cannot change identity", async () => {
   await assert.rejects(student({ name: "Eve", deviceId: "device-2" }), /do not match/);
 });
 
+test("one lecturer's student details never block another lecturer's class", async () => {
+  await student({ lecturerId: "LecturerB", name: "Wrong Name" });
+  assert.equal((await student()).duplicate, false);
+});
+
+test("a lecturer can reset a student, but only in their own workspace", async () => {
+  await student({ name: "Adda" });
+  await api.stopAttendanceSession({ auth: A });
+  await start(A, { courseCode: "MTH101" });
+  const corrected = { course: "MTH101", name: "Ada" };
+  await assert.rejects(student(corrected), /do not match/);
+
+  assert.equal((await api.resetStudent({ auth: B, data: { matric: "M1" } })).removed, false);
+  await assert.rejects(student(corrected), /do not match/);
+
+  assert.equal((await api.resetStudent({ auth: A, data: { matric: " m1 " } })).removed, true);
+  assert.equal((await student(corrected)).duplicate, false);
+  await assert.rejects(api.resetStudent({ data: { matric: "M1" } }), /login required/);
+});
+
+test("resetting frees the phone but does not allow a second record that day", async () => {
+  await student();
+  await api.resetStudent({ auth: A, data: { matric: "M1" } });
+  assert.equal((await student({ matric: "M2", name: "Bo" })).duplicate, false);
+  assert.equal((await student({ deviceId: "device-9" })).duplicate, true);
+});
+
 test("a retry after a lost reply succeeds even once the session has closed", async () => {
   const same = { requestId: "lost-reply" };
   assert.equal((await student(same)).duplicate, false);

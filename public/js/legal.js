@@ -54,10 +54,10 @@ Service providers
 Data is processed using Google Firebase and reCAPTCHA, which may process it outside Nigeria. The website is hosted by Netlify, and some page components load from public content delivery networks.
 
 How long it is kept
-Attendance records, including submission locations, are deleted automatically 14 days after submission (the clean-up runs daily), or earlier if the lecturer deletes them. The related duplicate and request history is removed on the same schedule. To prevent proxy submissions, the student profile (name, matric number, department, faculty), the device link and action logs are kept longer. Exported files are kept by whoever downloads them.
+Attendance records, including submission locations, are deleted automatically 14 days after submission (the clean-up runs daily), or earlier if the lecturer deletes them. The related duplicate and request history is removed on the same schedule. To prevent proxy submissions, each lecturer's workspace keeps its own student profile (name, matric number, department, faculty) and device link for longer, until that lecturer resets them. Action logs are also kept. Exported files are kept by whoever downloads them.
 
 Your rights
-Under the Nigeria Data Protection Act 2023 you may ask to see, correct or delete your personal data, object to or restrict its use, or complain to the Nigeria Data Protection Commission.
+Under the Nigeria Data Protection Act 2023 you may ask to see, correct or delete your personal data, object to or restrict its use (your lecturer can also reset your saved details), or complain to the Nigeria Data Protection Commission.
 
 Requests: ${CONTACT_EMAIL}`;
 

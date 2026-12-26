@@ -15,7 +15,7 @@ Web attendance for lecture classes. Static site on Netlify (`public/`), Firebase
 - App Check (reCAPTCHA Enterprise) on every callable function.
 - Active, unexpired session, matching course, and position within the session's radius.
 - One record per lecturer, matric number, course and day; retries of a request are not duplicated.
-- One browser installation per matric number, and consistent name, department and faculty (both system-wide).
+- Within each lecturer's workspace: one browser installation per matric number, and consistent name, department and faculty. The lecturer can reset a student.
 - Lecturers can read and delete only their own records. Lecture coordinates are not readable by browsers.
 
 ## Data
@@ -25,7 +25,7 @@ Web attendance for lecture classes. Static site on Netlify (`public/`), Firebase
 | `lecturers`, `lecturerLocations` | account and saved location | manually |
 | `sessions`, `sessionPrivate` | current session (public fields / location snapshot) | replaced by the next session |
 | `attendance`, `attendanceRequests`, `courseAttendanceKeys` | records and duplicate control | after 14 days |
-| `studentProfiles`, `deviceRegistrations` | anti-proxy checks | manually |
+| `studentProfiles`, `deviceRegistrations` | anti-proxy checks, one set per lecturer | by the lecturer's "Reset a Student" |
 | `adminAuditEvents` | lecturer actions | manually |
 
 ## Known limitations

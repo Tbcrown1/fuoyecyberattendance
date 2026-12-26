@@ -18,7 +18,6 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 
 const DEFAULT_DURATION_MINUTES = 5;
 const ALLOWED_RADII_METERS = new Set([20, 30, 40, 50]);
-const MAX_HISTORY_CHECK = 100;
 
 // Each lecturer (keyed by Firebase Auth UID) owns an isolated set of documents.
 const sessionDoc = (lecturerId: string) => db.doc(`sessions/${lecturerId}`);
@@ -349,13 +348,11 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 20
   const courseKeyId = hashIdentifier(`${lecturerId}\n${dayKey}\n${matric}\n${course}`);
   const courseKeyRef = db.doc(`courseAttendanceKeys/${courseKeyId}`);
   const deviceHash = hashIdentifier(deviceId);
-  const matricHash = hashIdentifier(matric);
-  const deviceRegistrationRef = db.doc(`deviceRegistrations/${deviceHash}`);
-  const studentProfileRef = db.doc(`studentProfiles/${matricHash}`);
-  const deviceHistoryQuery = db.collection("attendance").where("deviceId", "==", deviceId).limit(MAX_HISTORY_CHECK + 1);
-  const matricHistoryQuery = db.collection("attendance")
-    .where("matricNormalized", "==", matric)
-    .limit(MAX_HISTORY_CHECK + 1);
+  // Identity checks are scoped to one lecturer, so nothing done in another workspace
+  // can lock a student out of this class.
+  const deviceRegistrationRef = db.doc(`deviceRegistrations/${hashIdentifier(`${lecturerId}\n${deviceId}`)}`);
+  const studentProfileRef = db.doc(`studentProfiles/${hashIdentifier(`${lecturerId}\n${matric}`)}`);
+
   const duplicateQuery = db.collection("attendance")
     .where("lecturerId", "==", lecturerId)
     .where("matricNormalized", "==", matric)
@@ -378,8 +375,6 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 20
       privateSessionSnapshot,
       deviceRegistrationSnapshot,
       studentProfileSnapshot,
-      deviceHistorySnapshot,
-           matricHistorySnapshot,
       duplicateSnapshot,
       sameDayMatricSnapshot,
       maintenanceSnapshot
@@ -391,8 +386,6 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 20
       transaction.get(privateSessionRef),
       transaction.get(deviceRegistrationRef),
       transaction.get(studentProfileRef),
-      transaction.get(deviceHistoryQuery),
-      transaction.get(matricHistoryQuery),
       transaction.get(duplicateQuery),
            transaction.get(sameDayMatricQuery),
       transaction.get(attendanceMaintenanceRef)
@@ -460,22 +453,9 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 20
       throw new HttpsError("permission-denied", "You are outside the authorised lecture location radius.");
     }
 
-    // Persistent device mapping survives attendance deletion. Legacy attendance rows
-    // are consulted once to seed the registry for devices already in use.
-    if (deviceRegistrationSnapshot.exists) {
-      if (deviceRegistrationSnapshot.data()?.matricNormalized !== matric) {
-        throw new HttpsError("already-exists", "This device has already been associated with another student.");
-      }
-    } else {
-      if (deviceHistorySnapshot.docs.length > MAX_HISTORY_CHECK) {
-        throw new HttpsError("failed-precondition", "Device history needs administrator review before this device can be registered.");
-      }
-      for (const record of deviceHistorySnapshot.docs) {
-        const previousMatric = normalize(record.data().matricNormalized ?? record.data().matric);
-        if (previousMatric && previousMatric !== matric) {
-          throw new HttpsError("already-exists", "This device has already been used by another student.");
-        }
-      }
+    // One phone per matric number within this lecturer's workspace.
+    if (deviceRegistrationSnapshot.exists && deviceRegistrationSnapshot.data()?.matricNormalized !== matric) {
+      throw new HttpsError("already-exists", "This device has already been associated with another student. Ask your lecturer to reset it.");
     }
 
     // A persistent student profile preserves identity consistency after Delete All.
@@ -484,28 +464,18 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 20
       if (normalize(profile.name) !== name ||
           normalize(profile.department) !== department ||
           normalize(profile.faculty) !== faculty) {
-        throw new HttpsError("failed-precondition", "The submitted student details do not match the established matriculation profile.");
-      }
-    } else {
-      if (matricHistorySnapshot.docs.length > MAX_HISTORY_CHECK) {
-        throw new HttpsError("failed-precondition", "Student history needs administrator review before this profile can be registered.");
-      }
-      for (const record of matricHistorySnapshot.docs) {
-        const previous = record.data();
-        if (normalize(previous.name) !== name ||
-            normalize(previous.department) !== department ||
-            normalize(previous.faculty) !== faculty) {
-          throw new HttpsError("failed-precondition", "The submitted student details do not match the existing matriculation record.");
-        }
+        throw new HttpsError("failed-precondition", "The submitted student details do not match the established matriculation profile. Check your spelling, or ask your lecturer to reset your details.");
       }
     }
 
     transaction.set(deviceRegistrationRef, {
+      lecturerId,
       matricNormalized: matric,
       createdAt: deviceRegistrationSnapshot.data()?.createdAt ?? FieldValue.serverTimestamp(),
       lastSeenAt: FieldValue.serverTimestamp()
     }, { merge: true });
     transaction.set(studentProfileRef, {
+      lecturerId,
       matricNormalized: matric,
       name,
       department,
@@ -610,6 +580,28 @@ export const deleteAttendance = onCall({ enforceAppCheck: true }, async request 
   });
 
   return { ok: true };
+});
+
+// Lets a lecturer clear one student's saved name and phone link in their own workspace.
+// Attendance records and same-day duplicate keys are deliberately left alone.
+export const resetStudent = onCall({ enforceAppCheck: true }, async request => {
+  const uid = lecturerOnly(request.auth);
+  const matric = required(request.data?.matric, "Matric number", 50);
+  const profileRef = db.doc(`studentProfiles/${hashIdentifier(`${uid}\n${matric}`)}`);
+  const deviceQuery = db.collection("deviceRegistrations")
+    .where("lecturerId", "==", uid)
+    .where("matricNormalized", "==", matric);
+
+  const removed = await db.runTransaction(async transaction => {
+    const [profile, devices] = await Promise.all([transaction.get(profileRef), transaction.get(deviceQuery)]);
+    if (!profile.exists && devices.empty) return false;
+    if (profile.exists) transaction.delete(profileRef);
+    for (const device of devices.docs) transaction.delete(device.ref);
+    addAdminAudit(transaction, uid, "RESET_STUDENT", { matric });
+    return true;
+  });
+
+  return { ok: true, removed };
 });
 
 export const deleteAllAttendance = onCall(

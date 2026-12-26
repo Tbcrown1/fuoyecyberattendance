@@ -31,6 +31,7 @@ assert(!await vis('#attendanceForm'));assert(!await vis('#legalLinks'));assert.e
 const dlg=async()=>{await p.waitForSelector('#appDialog.show');return p.textContent('#appDialogTitle')};
 await p.fill('#sessionCourse','CY303');await p.click('#deployTimerBtn');assert(/Course Code/.test(await dlg()));await p.click('#appDialogOk');await p.waitForTimeout(400);
 await p.fill('#sessionCourse','cyb 303');await p.fill('#sessionTitle','Network Security');await p.click('#deployTimerBtn');assert.equal(await dlg(),'Start CYB303?');await p.waitForTimeout(500);await p.click('#appDialogOk');await p.waitForTimeout(500);assert.equal(await dlg(),'Attendance Started');await p.click('#appDialogOk');await p.waitForTimeout(800);
+await p.click('#resetStudentBtn');assert.equal(await dlg(),'Reset a Student');assert(await p.isDisabled('#appDialogOk'));await p.fill('#appDialogInput','cyb/0001');await p.click('#appDialogOk');await p.waitForTimeout(500);assert.equal(await dlg(),'Nothing Saved');await p.click('#appDialogOk');await p.waitForTimeout(400);
 await p.click('#deleteAllBtn');assert.equal(await dlg(),'Delete ALL Records?');await p.click('#appDialogCancel');await p.waitForTimeout(400);
 await p.click('#logoutAdminBtn');assert.equal(await dlg(),'Sign Out?');await p.click('#appDialogOk');await p.waitForTimeout(1500);assert(await vis('#loginBox'));assert(!await vis('#attendanceView'));assert(!await vis('#dashboard'));
 await p.goto('https://app.test/?l=UidAbc');await p.waitForTimeout(400);
