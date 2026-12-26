@@ -7,6 +7,8 @@ const ABOUT = `Cyber Attendance is a web-based system for taking class attendanc
 
 Each lecturer has a private workspace to set the lecture location and radius, open a timed session for a course, share a link or QR code with the class, and export the records.
 
+Attendance records are permanently deleted 14 days after submission, so lecturers should export them as soon as possible.
+
 Students submit from their own phones while the session is open. The system checks the time window, the distance from the lecture location and repeat submissions.
 
 Location checks reduce misuse but cannot prove that a person is physically present. Lecturers should confirm important records, for example with a head count.`;
@@ -25,8 +27,8 @@ Submit only your own true details, from your own device, while you are at the le
 4. Acceptable use
 Do not attempt to access another person's workspace or records, disrupt the service or get around its security checks.
 
-5. Records and accuracy
-Attendance records support, but do not replace, a lecturer's own judgement and institutional procedures.
+5. Records, retention and accuracy
+Attendance records are automatically and permanently deleted 14 days after submission. Lecturers are responsible for exporting them before then; deleted records cannot be recovered. Attendance records support, but do not replace, a lecturer's own judgement and institutional procedures.
 
 6. Availability
 The service is provided as available, without a guarantee that it will be uninterrupted or error free. Keep your own copies of important records.
@@ -52,7 +54,7 @@ Service providers
 Data is processed using Google Firebase and reCAPTCHA, which may process it outside Nigeria. The website is hosted by Netlify, and some page components load from public content delivery networks.
 
 How long it is kept
-Attendance records stay until the lecturer deletes them. To prevent repeat or proxy submissions, the student profile, device link, duplicate and request history and action logs are kept after records are deleted. Exported files are kept by whoever downloads them.
+Attendance records, including submission locations, are deleted automatically 14 days after submission (the clean-up runs daily), or earlier if the lecturer deletes them. The related duplicate and request history is removed on the same schedule. To prevent proxy submissions, the student profile (name, matric number, department, faculty), the device link and action logs are kept longer. Exported files are kept by whoever downloads them.
 
 Your rights
 Under the Nigeria Data Protection Act 2023 you may ask to see, correct or delete your personal data, object to or restrict its use, or complain to the Nigeria Data Protection Commission.

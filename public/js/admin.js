@@ -14,6 +14,7 @@ let unsubscribeAttendance = null;
 let unsubscribeSession = null;
 let allData = [];
 let authMode = "signin";
+const RETENTION_DAYS = 14; // matches the clean-up job in functions/src/index.ts
 let savedLocation = null;
 let wasActive = false;
 
@@ -440,7 +441,7 @@ async function deployConfiguredSession() {
   $("deployTimerBtn").disabled = true;
   try {
     await httpsCallable(functions, "resetAttendanceSession")({ durationMinutes, courseCode, courseTitle });
-    await notify("Attendance Started", "Now share the link or show the QR code to your class (step 3).", "success");
+    await notify("Attendance Started", "Now share the link or show the QR code to your class (step 3).\n\nExport the records soon: they are deleted after 14 days.", "success");
     $("attendanceQr").scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (error) {
     console.error(error);
@@ -576,10 +577,25 @@ function loadData() {
       ...docSnap.data()
     }));
     searchData(); // keep any active search while new submissions arrive
+    showNextDeletion();
   }, error => {
     console.error(error);
     $("loginMsg").textContent = "Unable to load attendance.";
   });
+}
+
+// Tells the lecturer when the oldest record on screen is due to go.
+function showNextDeletion() {
+  const times = allData.map(record => record.createdAt?.toMillis?.()).filter(Number.isFinite);
+  if (!times.length) {
+    $("nextDeletion").textContent = "";
+    return;
+  }
+  const due = Math.min(...times) + RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  const date = new Intl.DateTimeFormat("en-NG", { dateStyle: "full", timeZone: "Africa/Lagos" }).format(due);
+  $("nextDeletion").textContent = due <= Date.now()
+    ? "Some records are due for deletion now. Export them immediately."
+    : `Your oldest record will be deleted on or shortly after ${date}.`;
 }
 
 function groupAndSort(records) {
@@ -721,6 +737,7 @@ async function deleteAllRecords() {
 
   try {
     const result = await httpsCallable(functions, "deleteAllAttendance")({});
+    $("nextDeletion").textContent = "";
     await notify("Records Deleted", `${result.data?.deletedCount ?? 0} attendance record(s) deleted.`, "success");
   } catch (error) {
     console.error(error);

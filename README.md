@@ -118,3 +118,7 @@ Never commit:
 - App Check secret keys;
 - `.env` files containing secrets;
 - `node_modules` or generated `functions/lib` output.
+
+## Data retention
+
+The scheduled function `purgeOldAttendance` runs daily at 02:00 (Africa/Lagos) and permanently deletes attendance records, request history and course keys older than 14 days. Student profiles, device links and audit events are kept.

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { setGlobalOptions } from "firebase-functions/v2/options";
 import { initializeApp } from "firebase-admin/app";
 import {
@@ -685,5 +686,31 @@ export const deleteAllAttendance = onCall(
         }
       });
     }
+  }
+);
+// Keep in step with RETENTION_DAYS in public/js/admin.js and the text in public/js/legal.js.
+const RETENTION_DAYS = 14;
+
+// Permanently removes attendance data older than the retention period, once a day.
+// Student profiles and device links are kept: they are what prevents proxy submissions.
+export const purgeOldAttendance = onSchedule(
+  { schedule: "every day 02:00", timeZone: "Africa/Lagos", timeoutSeconds: 540, maxInstances: 1 },
+  async () => {
+    const cutoff = Timestamp.fromMillis(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const deleted: Record<string, number> = {};
+
+    for (const name of ["attendance", "attendanceRequests", "courseAttendanceKeys"]) {
+      deleted[name] = 0;
+      while (true) {
+        const page = await db.collection(name).where("createdAt", "<", cutoff).limit(450).get();
+        if (page.empty) break;
+        const batch = db.batch();
+        for (const record of page.docs) batch.delete(record.ref);
+        await batch.commit();
+        deleted[name] += page.size;
+      }
+    }
+
+    console.log("Automatic retention clean-up", deleted);
   }
 );

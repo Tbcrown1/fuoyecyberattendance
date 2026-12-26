@@ -463,3 +463,20 @@ select {
 #appDialog .admin-auth-card { max-height: 85vh; overflow-y: auto; }
 #appDialog[data-tone="document"] .admin-auth-card { max-width: 520px; }
 #appDialog[data-tone="document"] p { text-align: left; }
+
+.retention-warning {
+  width: min(420px, 100%);
+  margin: 0 auto 12px;
+  padding: 12px;
+  border: 1px solid #fca5a5;
+  border-radius: 9px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#nextDeletion {
+  display: block;
+  font-weight: bold;
+}
