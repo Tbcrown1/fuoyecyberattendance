@@ -1,5 +1,6 @@
 import { httpsCallable, functions } from "./firebase.js";
 import { initAdmin, showWorkspaceSession } from "./admin.js";
+import { showDialog } from "./dialog.js";
 import { showAttendanceLink } from "./qr.js";
 import {
   subscribeToAttendanceSession,
@@ -37,6 +38,8 @@ const editAttendanceBtn = $("editAttendanceBtn");
 let session = null;
 let pendingAttendance = null;
 let submissionInProgress = false;
+let lastRequest = null;
+let locationPromptShown = false;
 
 function setInputsEnabled(enabled) {
   ["name", "matric", "department", "faculty", "course"].forEach(id => {
@@ -62,6 +65,7 @@ function updateSessionUI(next) {
     sessionStatus.textContent = "✅ ATTENDANCE IS ACTIVE";
     sessionStatus.style.color = "#2ecc71";
     setInputsEnabled(true);
+    void promptForLocation();
   } else {
     sessionStatus.textContent = "❌ ATTENDANCE IS CLOSED";
     sessionStatus.style.color = "red";
@@ -87,6 +91,57 @@ function getPosition() {
       maximumAge: 0
     });
   });
+}
+
+const LOCATION_HELP = "1. Switch on Location (GPS) on your phone.\n2. When the browser asks, tap Allow.\n3. If you blocked it before, open the site settings and allow Location.\n4. If you opened this link inside WhatsApp, open it in Chrome or Safari.";
+
+// Asks once, early, so students are not stuck at the moment of submitting.
+async function promptForLocation() {
+  if (locationPromptShown) return;
+  locationPromptShown = true;
+  try {
+    const permission = await navigator.permissions?.query({ name: "geolocation" });
+    if (permission?.state === "granted") return;
+  } catch {
+    // Older browsers cannot report the permission; show the notice anyway.
+  }
+  const allow = await showDialog({
+    title: "Turn On Your Location",
+    message: `Your location is needed to submit attendance.\n\n${LOCATION_HELP}`,
+    confirmText: "Enable Location",
+    cancelText: "Later"
+  });
+  if (!allow) return;
+  try {
+    await getPosition();
+  } catch (error) {
+    await showLocationProblem(error);
+  }
+}
+
+function showLocationProblem(error) {
+  const reason = error?.code === 1 ? "Location permission is blocked."
+    : error?.code === 3 ? "Finding your location took too long."
+    : "Your location could not be found.";
+  return showDialog({ title: "Turn On Your Location", message: `${reason}\n\n${LOCATION_HELP}`, tone: "error" });
+}
+
+const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+const NETWORK_ERRORS = ["functions/unavailable", "functions/deadline-exceeded", "functions/internal"];
+
+// Retries dropped connections with the SAME request ID, which the server treats as one submission.
+async function sendAttendance(payload) {
+  const submit = httpsCallable(functions, "submitAttendance", { timeout: 20000 });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await submit(payload);
+      return { ...result.data, retried: attempt > 1 };
+    } catch (error) {
+      if (!NETWORK_ERRORS.includes(error?.code) || attempt === 3) throw error;
+      reviewStatus.textContent = `Weak network. Trying again (${attempt + 1} of 3)...`;
+      await wait(attempt * 2000);
+    }
+  }
 }
 
 function generateRequestId() {
@@ -181,10 +236,17 @@ async function reviewAttendance(event) {
     return;
   }
 
+  // The same details in the same session keep one request ID, so re-sending cannot duplicate.
+  const sessionId = getSession().sessionId;
+  const fingerprint = JSON.stringify([sessionId, details]);
+  if (lastRequest?.fingerprint !== fingerprint) {
+    lastRequest = { fingerprint, requestId: generateRequestId() };
+  }
+
   pendingAttendance = {
     ...details,
-    sessionId: getSession().sessionId,
-    requestId: generateRequestId()
+    sessionId,
+    requestId: lastRequest.requestId
   };
 
   status.textContent = "";
@@ -227,9 +289,7 @@ async function finalSubmit() {
 
     reviewStatus.textContent = "Submitting attendance securely...";
 
-    const submit = httpsCallable(functions, "submitAttendance");
-
-    const result = await submit({
+    const result = await sendAttendance({
       lecturerId,
       name: pendingAttendance.name,
       matric: pendingAttendance.matric,
@@ -244,10 +304,10 @@ async function finalSubmit() {
 
     reviewStatus.textContent = "";
 
-    if (!result.data?.duplicate) showSuccessPopup();
+    if (!result.duplicate || result.retried) showSuccessPopup();
 
     status.textContent =
-      result.data?.message || "ATTENDANCE SUBMITTED SUCCESSFULLY";
+      result.message || "ATTENDANCE SUBMITTED SUCCESSFULLY";
 
     ["name", "matric", "department", "faculty"]
       .forEach(id => {
@@ -260,9 +320,15 @@ async function finalSubmit() {
   } catch (error) {
     console.error(error);
 
-    const message =
-      error?.message ||
-      "Unable to submit attendance. Please try again.";
+    if (typeof error?.code === "number") {
+      reviewStatus.textContent = "❌ Location is needed. Turn it on, then press Submit Attendance again.";
+      void showLocationProblem(error);
+      return;
+    }
+
+    const message = NETWORK_ERRORS.includes(error?.code)
+      ? "Network problem. Check your connection and press Submit Attendance again. You will not be recorded twice."
+      : error?.message || "Unable to submit attendance. Please try again.";
 
     reviewStatus.textContent = `❌ ${message}`;
   } finally {

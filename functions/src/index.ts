@@ -413,6 +413,28 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 50
       }
     });
 
+    // A retry with the same request ID is idempotent and cannot create another record.
+    // Answered first, so a student whose reply was lost on a weak network is not told the
+    // submission failed just because the session has since closed or they have walked away.
+    if (requestSnapshot.exists) {
+      const previous = requestSnapshot.data()!;
+      if (previous.lecturerId !== lecturerId || previous.matricNormalized !== matric || previous.courseNormalized !== course) {
+        throw new HttpsError("already-exists", "This request ID has already been used.");
+      }
+      // Backfill the durable course key for requests created before this update.
+      if (!courseKeySnapshot.exists) {
+        transaction.create(courseKeyRef, {
+          lecturerId,
+          matricNormalized: matric,
+          courseNormalized: course,
+          dayKey,
+          attendanceId: previous.attendanceId ?? attendanceId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      }
+      return { duplicate: true, message: "This submission was already received." };
+    }
+
     const publicSession = publicSessionSnapshot.data();
     const privateSession = privateSessionSnapshot.data();
     const expiresAt = publicSession?.expiresAt as Timestamp | undefined;
@@ -435,26 +457,6 @@ export const submitAttendance = onCall({ enforceAppCheck: true, maxInstances: 50
     const locationConfig = privateSession.locationConfig;
     if (!isWithinSessionRadius(latitude, longitude, locationConfig)) {
       throw new HttpsError("permission-denied", "You are outside the authorised lecture location radius.");
-    }
-
-    // A retry with the same request ID is idempotent and cannot create another record.
-    if (requestSnapshot.exists) {
-      const previous = requestSnapshot.data()!;
-      if (previous.lecturerId !== lecturerId || previous.matricNormalized !== matric || previous.courseNormalized !== course) {
-        throw new HttpsError("already-exists", "This request ID has already been used.");
-      }
-      // Backfill the durable course key for requests created before this update.
-      if (!courseKeySnapshot.exists) {
-        transaction.create(courseKeyRef, {
-          lecturerId,
-          matricNormalized: matric,
-          courseNormalized: course,
-          dayKey,
-          attendanceId: previous.attendanceId ?? attendanceId,
-          createdAt: FieldValue.serverTimestamp()
-        });
-      }
-      return { duplicate: true, message: "This submission was already received." };
     }
 
     // Persistent device mapping survives attendance deletion. Legacy attendance rows

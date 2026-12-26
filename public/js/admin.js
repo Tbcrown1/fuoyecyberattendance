@@ -498,7 +498,7 @@ function captureLocation() {
   }, error => {
     $("captureLocationBtn").disabled = false;
     $("captureLocationBtn").textContent = "Use My Current Location";
-    void notify("Location Unavailable", `${error.message || "Unable to get your current location."}\nAllow location access for this site and try again.`, "error");
+    void notify("Turn On Your Location", `${error.message || "Unable to get your current location."}\nSwitch on Location, allow it for this site and try again.`, "error");
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
 
@@ -567,7 +567,7 @@ function loadData() {
       id: docSnap.id,
       ...docSnap.data()
     }));
-    renderGrouped(allData);
+    searchData(); // keep any active search while new submissions arrive
   }, error => {
     console.error(error);
     $("loginMsg").textContent = "Unable to load attendance.";
@@ -657,15 +657,21 @@ function renderGrouped(records) {
   $("count").textContent = count;
 }
 
-function searchData() {
-  const value = normalizeMatric($("search").value);
-  if (!value) return renderGrouped(allData);
+// Ignores case, accents and word order: "ade tolu" finds "TOLÚ ADÉ".
+const searchable = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 
-  renderGrouped(
-    allData.filter(record =>
-      normalizeMatric(record.matric).includes(value)
-    )
-  );
+function searchData() {
+  const words = searchable($("search").value).split(/\s+/).filter(Boolean);
+  const matches = words.length
+    ? allData.filter(record => {
+        const text = searchable(`${record.name} ${record.matric}`);
+        return words.every(word => text.includes(word));
+      })
+    : allData;
+  renderGrouped(matches);
+  $("searchStatus").textContent = !words.length ? ""
+    : matches.length ? `${matches.length} of ${allData.length} record(s) match.`
+    : "No name or matric number matches your search.";
 }
 
 async function deleteRecord(id) {

@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "functions:install": "npm --prefix functions install",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-fuoye-cyberattendance \"node --test tests/firestore-rules.test.mjs\"",
     "functions:build": "npm --prefix functions run build",
     "firebase:deploy": "firebase deploy --only functions,firestore",
     "firebase:emulators": "firebase emulators:start --only functions,firestore"

@@ -13,7 +13,9 @@ import {
   getDoc,
   setDoc,
   updateDoc,
-  deleteDoc
+  deleteDoc,
+  collection,
+  getDocs
 } from "firebase/firestore";
 
 const projectId = "demo-fuoye-cyberattendance";
@@ -137,5 +139,17 @@ test("Server-side security and audit collections are inaccessible", async () => 
   for (const path of protectedPaths) {
     await assertFails(getDoc(doc(db, path)));
     await assertFails(setDoc(doc(db, path), { test: true }));
+  }
+});
+
+test("Unverified accounts cannot read records, even their own", async () => {
+  const db = env.authenticatedContext("admin-1", { email_verified: false, firebase: { sign_in_provider: "password" } }).firestore();
+
+  await assertFails(getDoc(doc(db, "attendance/record-1")));
+});
+
+test("Nobody can list sessions to discover lecturers", async () => {
+  for (const db of [env.unauthenticatedContext().firestore(), env.authenticatedContext("admin-1", verified).firestore()]) {
+    await assertFails(getDocs(collection(db, "sessions")));
   }
 });
