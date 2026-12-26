@@ -49,6 +49,8 @@ function setInputsEnabled(enabled) {
 function updateSessionUI(next) {
   session = next;
   $("course").value = next?.courseCode || "";
+  $("courseTitle").value = next?.courseTitle || "";
+  $("courseTitle").hidden = !next?.courseTitle;
 
   // Drop a pending review that belongs to an earlier session.
   if (pendingAttendance && pendingAttendance.sessionId !== next?.sessionId) {
@@ -131,6 +133,8 @@ function showReview(details) {
   $("reviewDepartment").textContent = details.department;
   $("reviewFaculty").textContent = details.faculty;
   $("reviewCourse").textContent = details.course;
+  $("reviewTitle").textContent = session?.courseTitle || "";
+  $("reviewTitleRow").hidden = !session?.courseTitle;
 
   reviewStatus.textContent = "";
 

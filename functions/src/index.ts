@@ -49,7 +49,9 @@ function normalizeCourseCode(value: unknown): string {
   if (typeof value !== "string") {
     throw new HttpsError("invalid-argument", "Course code must be three letters followed by three digits, with an optional single space.");
   }
-  const input = value.trim().toUpperCase();
+  // Tolerate what phone keyboards add: full-width characters, invisible marks, extra spaces.
+  const input = value.normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .trim().replace(/\s+/g, " ").toUpperCase();
   if (!/^[A-Z]{3}(?: ?)[0-9]{3}$/.test(input)) {
     throw new HttpsError("invalid-argument", "Invalid course code. Use a format such as CSC303 or CSC 303.");
   }
@@ -208,6 +210,7 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
   }
 
   const courseCode = normalizeCourseCode(request.data?.courseCode);
+  const courseTitle = String(request.data?.courseTitle ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
   const sessionRef = sessionDoc(uid);
   const privateSessionRef = privateSessionDoc(uid);
 
@@ -251,6 +254,7 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
       active: true,
       sessionId,
       courseCode,
+      courseTitle,
       startedAt: now,
       expiresAt,
       durationMinutes,
@@ -260,6 +264,7 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
     transaction.set(privateSessionRef, {
       sessionId,
       courseCode,
+      courseTitle,
       locationConfig,
       createdAt: FieldValue.serverTimestamp()
     });
@@ -560,6 +565,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       faculty,
       course,
       courseNormalized: course,
+      courseTitle: privateSession.courseTitle ?? "",
       latitude,
       longitude,
       deviceIdHash: deviceHash,

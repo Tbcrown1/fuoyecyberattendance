@@ -82,43 +82,15 @@
 <div id="attendanceView" class="box" style="display:none;">
   <h3>CYBER ATTENDANCE</h3>
 
+  <p id="signedInAs" class="hint" hidden></p>
+
   <p>⏱ Time Left: <span id="timer">05:00</span></p>
   <p id="sessionStatus" aria-live="polite"></p>
-  <div id="attendanceQr" class="qr-panel">
-    <p><strong>Scan to open the attendance page</strong></p>
-    <small>Scanning opens this page; it does not itself submit or verify attendance.</small>
-    <div id="attendanceQrCode" aria-label="QR code for attendance access"></div>
-    <small id="attendanceQrUrl"></small>
-    <button id="copyLinkBtn" type="button" class="secondary-btn" hidden>Copy Attendance Link</button>
-  </div>
-
-  <form id="attendanceForm" novalidate>
-    <input id="name" placeholder="Full Name" autocomplete="name">
-    <input id="matric" placeholder="Matric Number" autocomplete="off">
-    <input id="department" placeholder="Department" autocomplete="organization">
-    <input id="faculty" placeholder="Faculty" autocomplete="organization">
-    <input id="course" placeholder="Course Code (set by lecturer)" autocomplete="off" readonly>
-
-    <button id="btn" type="submit">Review Attendance</button>
-  </form>
-
-  <button id="adminSessionBtn" type="button" hidden>Open Attendance Controls</button>
+  <button id="adminSessionBtn" type="button" hidden>Go to Attendance Controls</button>
   <button id="viewDashboardBtn" type="button" hidden>View Attendance</button>
   <section id="adminControls" class="box" style="display:none;">
-    <h3>Attendance Controls</h3>
-    <input id="sessionCourse" placeholder="Course Code (e.g. CSC303)" autocomplete="off" aria-label="Course code for this session">
-    <label for="attendanceDuration">Attendance duration</label>
-    <select id="attendanceDuration">
-      <option value="2">2 minutes</option><option value="3">3 minutes</option>
-      <option value="4">4 minutes</option><option value="5" selected>5 minutes</option>
-      <option value="6">6 minutes</option><option value="7">7 minutes</option>
-      <option value="8">8 minutes</option><option value="9">9 minutes</option>
-      <option value="10">10 minutes</option>
-    </select>
-    <button id="deployTimerBtn" type="button">Start Attendance Session</button>
-    <button id="stopAttendanceBtn" type="button" class="secondary-btn">Stop Attendance Session</button>
-    <hr>
-    <h3>Lecture Location</h3>
+    <h3><span class="step">1</span> Set Lecture Location</h3>
+    <p class="hint">Stand where the class holds, capture the location, then save it.</p>
     <input id="locationLabel" placeholder="Lecture room / location name">
     <button id="captureLocationBtn" type="button" class="secondary-btn">Use My Current Location</button>
     <input id="locationLat" type="number" step="any" placeholder="Latitude" readonly aria-label="Captured lecture latitude">
@@ -134,7 +106,42 @@
     <button id="refreshLocationBtn" type="button" class="secondary-btn">Reload Saved Location</button>
     <p id="locationStatus" aria-live="polite">Saved lecture location will appear here after verification.</p>
     <p>The saved location and radius are copied into the next session and remain fixed until that session ends. Changes made during an active session apply only to the next session.</p>
+    <hr>
+    <h3><span class="step">2</span> Start Attendance</h3>
+    <input id="sessionCourse" placeholder="Course Code, e.g. CYB303 or CYB 303" autocomplete="off" autocapitalize="characters" aria-label="Course code for this session">
+    <input id="sessionTitle" placeholder="Course Title (optional)" autocomplete="off" maxlength="100" aria-label="Course title, optional">
+    <label for="attendanceDuration">Attendance duration</label>
+    <select id="attendanceDuration">
+      <option value="2">2 minutes</option><option value="3">3 minutes</option>
+      <option value="4">4 minutes</option><option value="5" selected>5 minutes</option>
+      <option value="6">6 minutes</option><option value="7">7 minutes</option>
+      <option value="8">8 minutes</option><option value="9">9 minutes</option>
+      <option value="10">10 minutes</option>
+    </select>
+    <button id="deployTimerBtn" type="button">Start Attendance Session</button>
+    <button id="stopAttendanceBtn" type="button" class="secondary-btn">Stop Attendance Session</button>
   </section>
+
+  <div id="attendanceQr" class="qr-panel">
+    <h3 id="shareHeading" hidden><span class="step">3</span> Share With Your Class</h3>
+    <p><strong>Scan to open the attendance page</strong></p>
+    <small>Scanning opens this page; it does not itself submit or verify attendance.</small>
+    <div id="attendanceQrCode" aria-label="QR code for attendance access"></div>
+    <small id="attendanceQrUrl"></small>
+    <button id="copyLinkBtn" type="button" class="secondary-btn" hidden>Copy Attendance Link</button>
+  </div>
+
+  <form id="attendanceForm" novalidate>
+    <input id="name" placeholder="Full Name" autocomplete="name">
+    <input id="matric" placeholder="Matric Number" autocomplete="off">
+    <input id="department" placeholder="Department" autocomplete="organization">
+    <input id="faculty" placeholder="Faculty" autocomplete="organization">
+    <input id="course" placeholder="Course Code (set by lecturer)" autocomplete="off" readonly>
+    <input id="courseTitle" placeholder="Course Title" readonly hidden aria-label="Course title set by lecturer">
+
+    <button id="btn" type="submit">Review Attendance</button>
+  </form>
+
 
 
   <p id="status" aria-live="polite"></p>
@@ -152,6 +159,7 @@
     <div><strong>Department</strong><span id="reviewDepartment"></span></div>
     <div><strong>Faculty</strong><span id="reviewFaculty"></span></div>
     <div><strong>Course Code</strong><span id="reviewCourse"></span></div>
+    <div id="reviewTitleRow" hidden><strong>Course Title</strong><span id="reviewTitle"></span></div>
   </div>
 
   <button id="editAttendanceBtn" type="button" class="secondary-btn">
@@ -167,7 +175,7 @@
 
 <!-- DASHBOARD -->
 <div id="dashboard" style="display:none;">
-  <h3>📊 Attendance Dashboard</h3>
+  <h3><span id="recordsStep" class="step">4</span> Attendance Dashboard</h3>
 
   <p>Total Students: <span id="count">0</span></p>
 
@@ -207,6 +215,18 @@
     <div class="success-icon">✓</div>
     <h3>Attendance Successful</h3>
     <p>Your attendance has been recorded successfully.</p>
+  </div>
+</div>
+
+<!-- CONFIRMATION AND NOTICE POP-UP -->
+<div id="appDialog" class="admin-auth-overlay" aria-hidden="true">
+  <div class="admin-auth-card" role="alertdialog" aria-modal="true"
+       aria-labelledby="appDialogTitle" aria-describedby="appDialogMessage">
+    <h3 id="appDialogTitle"></h3>
+    <p id="appDialogMessage"></p>
+    <input id="appDialogInput" autocomplete="off" aria-label="Type to confirm" hidden>
+    <button id="appDialogOk" type="button">OK</button>
+    <button id="appDialogCancel" type="button" class="secondary-btn" hidden>Cancel</button>
   </div>
 </div>
 

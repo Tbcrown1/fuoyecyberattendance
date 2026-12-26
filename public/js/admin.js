@@ -6,11 +6,16 @@ import {
 import { normalizeMatric, normalizeCourse, isValidCourseCode } from "./utils.js";
 import { subscribeToAttendanceSession, clearSession, isSessionActive } from "./session.js";
 import { showAttendanceLink } from "./qr.js";
+import { showDialog } from "./dialog.js";
 
 let unsubscribeAttendance = null;
 let unsubscribeSession = null;
 let allData = [];
 let authMode = "signin";
+let savedLocation = null;
+let wasActive = false;
+
+const notify = (title, message, tone = "info") => showDialog({ title, message, tone });
 
 const $ = id => document.getElementById(id);
 
@@ -154,9 +159,9 @@ function attendanceLink() {
 async function copyAttendanceLink() {
   try {
     await navigator.clipboard.writeText(attendanceLink());
-    $("status").textContent = "Attendance link copied.";
+    await notify("Link Copied", "Share it only with your class. Anyone with the link can open your attendance form.", "success");
   } catch {
-    $("status").textContent = "Copy the link shown under the QR code.";
+    await notify("Copy Not Available", "Copy the link shown under the QR code.");
   }
 }
 
@@ -167,6 +172,10 @@ export function showWorkspaceSession(session) {
     ? `✅ ATTENDANCE IS ACTIVE · ${session.courseCode}`
     : "❌ ATTENDANCE IS CLOSED";
   $("sessionStatus").style.color = active ? "#2ecc71" : "red";
+  if (wasActive && !active) {
+    void notify("Attendance Closed", "Students can no longer submit. Check your records below.");
+  }
+  wasActive = active;
 }
 
 async function openWorkspace() {
@@ -174,6 +183,9 @@ async function openWorkspace() {
   $("attendanceView").style.display = "block";
   $("dashboard").style.display = "block";
   $("adminControls").style.display = "block";
+  $("shareHeading").hidden = false;
+  $("signedInAs").textContent = `Signed in as ${auth.currentUser.email}`;
+  $("signedInAs").hidden = false;
   ["adminSessionBtn", "viewDashboardBtn", "copyLinkBtn"].forEach(id => { $(id).hidden = false; });
   showAttendanceLink(attendanceLink());
   unsubscribeSession?.();
@@ -308,7 +320,7 @@ async function openAdminDashboard() {
     $("dashboard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     console.error(error);
-    alert("Unable to verify your account. Please sign out and sign in again.");
+    await notify("Session Problem", "Unable to verify your account. Please sign out and sign in again.", "error");
   }
 }
 
@@ -316,6 +328,16 @@ async function logoutAdmin() {
   const logoutButton = $("logoutAdminBtn");
 
   if (logoutButton.disabled) return;
+
+  const confirmed = await showDialog({
+    title: "Sign Out?",
+    message: isSessionActive()
+      ? "Your attendance session is still running and will stay open until it expires."
+      : "You will need your email and password to sign in again.",
+    confirmText: "Sign Out",
+    cancelText: "Stay"
+  });
+  if (!confirmed) return;
 
   logoutButton.disabled = true;
 
@@ -353,6 +375,10 @@ async function logoutAdmin() {
   unsubscribeSession?.();
   unsubscribeSession = null;
   clearSession();
+  wasActive = false;
+  savedLocation = null;
+  $("sessionTitle").value = "";
+  $("signedInAs").hidden = true;
   $("attendanceView").style.display = "none";
   ["locationLabel", "locationLat", "locationLon", "sessionCourse", "search"].forEach(id => { $(id).value = ""; });
   $("locationRadius").value = "20";
@@ -377,32 +403,69 @@ async function logoutAdmin() {
 async function deployConfiguredSession() {
   const durationMinutes = Number($("attendanceDuration").value);
   const courseCode = normalizeCourse($("sessionCourse").value);
+  const courseTitle = $("sessionTitle").value.trim();
+
   if (!isValidCourseCode(courseCode)) {
-    alert("Enter the course code first, e.g. CSC303 or CSC 303.");
+    await notify("Check the Course Code", "Use three letters and three numbers, e.g. CYB303 or CYB 303.", "error");
+    $("sessionCourse").focus();
     return;
   }
-  if (!confirm(`Start a ${courseCode} attendance session using your saved lecture location?`)) return;
+  if (!savedLocation) {
+    await notify("Save Your Location First", "Complete step 1: capture the lecture location and press Save Lecture Location.", "error");
+    return;
+  }
+
+  const unsaved = hasUnsavedLocation();
+  const confirmed = await showDialog({
+    title: `Start ${courseCode.replace(" ", "")}?`,
+    message: `${courseTitle ? courseTitle + "\n" : ""}Duration: ${durationMinutes} minutes\n`
+      + `Location: ${savedLocation.label || "Lecture location"}, radius ${savedLocation.radiusMeters} m`
+      + (unsaved ? "\n\nYou have location changes that are NOT saved. The saved location above will be used." : "")
+      + "\n\nMake sure you are at that location now.",
+    confirmText: "Start Attendance",
+    cancelText: "Cancel"
+  });
+  if (!confirmed) return;
+
   $("deployTimerBtn").disabled = true;
   try {
-    const result = await httpsCallable(functions, "resetAttendanceSession")({ durationMinutes });
-    alert(result.data?.message || "ATTENDANCE SYSTEM ACTIVATED");
+    await httpsCallable(functions, "resetAttendanceSession")({ durationMinutes, courseCode, courseTitle });
+    await notify("Attendance Started", "Now share the link or show the QR code to your class (step 3).", "success");
+    $("attendanceQr").scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (error) {
     console.error(error);
-    alert(error?.message || "Unable to activate attendance.");
+    await notify("Attendance Did Not Start", error?.message || "Unable to activate attendance.", "error");
   } finally {
     $("deployTimerBtn").disabled = false;
   }
 }
 
+function hasUnsavedLocation() {
+  return Number($("locationLat").value) !== Number(savedLocation?.lat)
+    || Number($("locationLon").value) !== Number(savedLocation?.lon)
+    || Number($("locationRadius").value) !== Number(savedLocation?.radiusMeters);
+}
+
 async function stopAttendanceSession() {
-  if (!confirm("Stop the active attendance session immediately? Students will no longer be able to submit attendance.")) return;
+  if (!isSessionActive()) {
+    await notify("Nothing to Stop", "No attendance session is running.");
+    return;
+  }
+  const confirmed = await showDialog({
+    title: "Stop Attendance Now?",
+    message: "Students who have not submitted will no longer be able to.",
+    tone: "danger",
+    confirmText: "Stop Attendance",
+    cancelText: "Keep Running"
+  });
+  if (!confirmed) return;
+
   $("stopAttendanceBtn").disabled = true;
   try {
-    const result = await httpsCallable(functions, "stopAttendanceSession")({});
-    alert(result.data?.message || "Attendance session stopped.");
+    await httpsCallable(functions, "stopAttendanceSession")({});
   } catch (error) {
     console.error(error);
-    alert(error?.message || "Unable to stop attendance.");
+    await notify("Could Not Stop", error?.message || "Unable to stop attendance.", "error");
   } finally {
     $("stopAttendanceBtn").disabled = false;
   }
@@ -410,7 +473,7 @@ async function stopAttendanceSession() {
 
 function captureLocation() {
   if (!navigator.geolocation) {
-    alert("Location services are not supported by this browser.");
+    void notify("Location Not Supported", "This browser cannot provide your location.", "error");
     return;
   }
   $("captureLocationBtn").disabled = true;
@@ -421,29 +484,47 @@ function captureLocation() {
     $("locationLabel").value = $("locationLabel").value || "Current lecture location";
     $("captureLocationBtn").disabled = false;
     $("captureLocationBtn").textContent = "Use My Current Location";
-    alert(`Location captured. Estimated GPS accuracy: ${Math.round(position.coords.accuracy)} metres.`);
+    const accuracy = Math.round(position.coords.accuracy);
+    const poor = accuracy > Number($("locationRadius").value);
+    void notify(
+      poor ? "Location Is Not Very Accurate" : "Location Captured",
+      `Estimated accuracy: ${accuracy} metres.`
+        + (poor ? "\nStudents may be wrongly rejected. Try again on a phone, outdoors or near a window, or choose a larger radius." : "")
+        + "\n\nNot saved yet. Press Save Lecture Location.",
+      poor ? "error" : "success"
+    );
   }, error => {
     $("captureLocationBtn").disabled = false;
     $("captureLocationBtn").textContent = "Use My Current Location";
-    alert(error.message || "Unable to get your current location.");
+    void notify("Location Unavailable", `${error.message || "Unable to get your current location."}\nAllow location access for this site and try again.`, "error");
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
 
 async function saveLocation() {
+  if (!$("locationLat").value || !$("locationLon").value) {
+    await notify("No Location Yet", "Press Use My Current Location first.", "error");
+    return;
+  }
   const lat = Number($("locationLat").value);
   const lon = Number($("locationLon").value);
   const radiusMeters = Number($("locationRadius").value);
   const label = $("locationLabel").value.trim();
   try {
     await verifyAdmin();
-    const result = await httpsCallable(functions, "updateAttendanceLocation")({
+    await httpsCallable(functions, "updateAttendanceLocation")({
       lat, lon, radiusMeters, label
     });
     await loadLocationSettings();
-    alert(result.data?.message || "Attendance location saved.");
+    await notify(
+      "Location Saved",
+      isSessionActive()
+        ? "The running session keeps its old location. This one applies to your next session."
+        : `Radius ${radiusMeters} metres. Continue to step 2.`,
+      "success"
+    );
   } catch (error) {
     console.error(error);
-    alert(error?.message || "Unable to save attendance location.");
+    await notify("Location Not Saved", error?.message || "Unable to save attendance location.", "error");
   }
 }
 
@@ -452,8 +533,9 @@ async function loadLocationSettings() {
     await verifyAdmin();
     const result = await httpsCallable(functions, "getAttendanceAdminSettings")({});
     const location = result.data?.location;
+    savedLocation = location || null;
     if (!location) {
-      $("locationStatus").textContent = "No saved lecture location yet. Enter coordinates or capture the current location.";
+      $("locationStatus").textContent = "No saved lecture location yet. Capture your current location, then save it.";
       return;
     }
     $("locationLat").value = location.lat;
@@ -461,6 +543,7 @@ async function loadLocationSettings() {
     const allowedRadii = [20, 30, 40, 50];
     const savedRadius = Number(location.radiusMeters);
     const hasSupportedRadius = allowedRadii.includes(savedRadius);
+    if (!hasSupportedRadius) savedLocation = null;
     $("locationRadius").value = hasSupportedRadius ? String(savedRadius) : "20";
     $("locationLabel").value = location.label || "Lecture location";
     $("locationStatus").textContent = hasSupportedRadius
@@ -549,7 +632,7 @@ function renderGrouped(records) {
       }
 
       const courseTd = document.createElement("td");
-      courseTd.textContent = record.course || "";
+      courseTd.textContent = record.courseTitle ? `${record.course} – ${record.courseTitle}` : record.course || "";
       tr.appendChild(courseTd);
 
       const timeTd = document.createElement("td");
@@ -584,7 +667,15 @@ function searchData() {
 }
 
 async function deleteRecord(id) {
-  if (!confirm("Delete this attendance record?")) return;
+  const record = allData.find(item => item.id === id);
+  const confirmed = await showDialog({
+    title: "Delete This Record?",
+    message: `${record?.name || ""} · ${record?.matric || ""} · ${record?.course || ""}\nThis cannot be undone.`,
+    tone: "danger",
+    confirmText: "Delete",
+    cancelText: "Cancel"
+  });
+  if (!confirmed) return;
 
   try {
     await httpsCallable(functions, "deleteAttendance")({
@@ -592,30 +683,32 @@ async function deleteRecord(id) {
     });
   } catch (error) {
     console.error(error);
-    alert(error?.message || "Unable to delete attendance.");
+    await notify("Not Deleted", error?.message || "Unable to delete attendance.", "error");
   }
 }
 
 async function deleteAllRecords() {
   if (!allData.length) {
-    alert("No attendance records available.");
+    await notify("No Records", "No attendance records available.");
     return;
   }
 
-  const confirmed = confirm(
-    `Are you sure you want to delete ALL ${allData.length} attendance records?`
-  );
-
+  const confirmed = await showDialog({
+    title: "Delete ALL Records?",
+    message: `This permanently removes ${allData.length} attendance record(s) for all your courses.\nExport a PDF or Excel copy first.`,
+    tone: "danger",
+    confirmText: "Delete All",
+    cancelText: "Cancel",
+    requireText: "DELETE"
+  });
   if (!confirmed) return;
 
   try {
     const result = await httpsCallable(functions, "deleteAllAttendance")({});
-    alert(
-      `${result.data?.deletedCount ?? 0} attendance record(s) deleted successfully.`
-    );
+    await notify("Records Deleted", `${result.data?.deletedCount ?? 0} attendance record(s) deleted.`, "success");
   } catch (error) {
     console.error(error);
-    alert(error?.message || "Unable to delete all attendance records.");
+    await notify("Not Deleted", error?.message || "Unable to delete all attendance records.", "error");
   }
 }
 
@@ -665,7 +758,7 @@ function loadScriptOnce(src, id) {
 
 async function exportExcel() {
   if (!allData.length) {
-    alert("No attendance data available");
+    await notify("Export", "No attendance data available");
     return;
   }
 
@@ -682,6 +775,7 @@ async function exportExcel() {
       Department: record.department,
       Faculty: record.faculty,
       "Course Code": record.course,
+      "Course Title": record.courseTitle || "",
       Time: record.time,
       Latitude: record.latitude,
       Longitude: record.longitude
@@ -693,13 +787,13 @@ async function exportExcel() {
     XLSX.writeFile(workbook, "Cyber_Attendance_Report.xlsx");
   } catch (error) {
     console.error(error);
-    alert("Unable to export Excel report.");
+    await notify("Export", "Unable to export Excel report.");
   }
 }
 
 async function exportPDF() {
   if (!allData.length) {
-    alert("No attendance data available");
+    await notify("Export", "No attendance data available");
     return;
   }
 
@@ -718,7 +812,7 @@ async function exportPDF() {
     y += 10;
 
     for (const record of getExportRows()) {
-      const line = `${normalizeMatric(record.matric)} | ${record.name} | ${record.department} | ${record.course} | ${record.time}`;
+      const line = `${normalizeMatric(record.matric)} | ${record.name} | ${record.department} | ${record.course}${record.courseTitle ? ` - ${record.courseTitle}` : ""} | ${record.time}`;
       const wrapped = pdf.splitTextToSize(line, 185);
 
       if (y > 270) {
@@ -734,6 +828,6 @@ async function exportPDF() {
     pdf.save("Cyber_Attendance_Report.pdf");
   } catch (error) {
     console.error(error);
-    alert("Unable to export PDF report.");
+    await notify("Export", "Unable to export PDF report.");
   }
 }

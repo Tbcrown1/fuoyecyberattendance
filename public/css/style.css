@@ -399,3 +399,38 @@ select {
   color: #4b5563;
   cursor: not-allowed;
 }
+
+#courseTitle[readonly] {
+  background: #e5e7eb;
+  color: #4b5563;
+  cursor: not-allowed;
+}
+
+.hint {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.step {
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #2c3e50;
+  color: #fff;
+  font-size: 14px;
+  line-height: 26px;
+}
+
+#adminControls {
+  padding: 18px 14px;
+  border: 1px solid #e2e8f0;
+}
+
+#appDialog .admin-auth-card h3 { margin-top: 0; }
+#appDialog .admin-auth-card p { margin-bottom: 12px; white-space: pre-line; }
+#appDialog[data-tone="danger"] h3,
+#appDialog[data-tone="error"] h3 { color: #dc2626; }
+#appDialog[data-tone="success"] h3 { color: #15803d; }
+#appDialog[data-tone="danger"] #appDialogOk:not(:disabled) { background: #dc2626; }

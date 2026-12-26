@@ -11,8 +11,9 @@ export function normalizeMatric(value) {
 }
 
 export function normalizeCourse(value) {
-  // Preserve internal spacing so malformed values cannot be silently repaired.
-  return String(value ?? "").trim().toUpperCase();
+  // Tidy phone-keyboard artefacts; a misplaced space is still rejected.
+  return String(value ?? "").normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .trim().replace(/\s+/g, " ").toUpperCase();
 }
 
 export function isValidCourseCode(value) {
