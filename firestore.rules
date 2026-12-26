@@ -7,37 +7,42 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isAdmin() {
+    function isVerifiedLecturer() {
       return signedIn() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+        request.auth.token.email_verified == true &&
+        request.auth.token.firebase.sign_in_provider == 'password';
     }
 
-    // Attendance records are read-only to clients. All writes use trusted Functions.
+    // A lecturer reads only their own records. All writes use trusted Functions.
     match /attendance/{attendanceId} {
-      allow read: if isAdmin();
+      allow read: if isVerifiedLecturer() && resource.data.lecturerId == request.auth.uid;
       allow create, update, delete: if false;
     }
 
-    // This is the only public session document. It contains countdown state only.
-    match /system/attendanceSession {
-      allow read: if true;
-      allow write: if false;
+    // Countdown state and course code only. A link holder may get one; nobody may list them.
+    match /sessions/{lecturerId} {
+      allow get: if true;
+      allow list, write: if false;
     }
 
     // Exact lecture coordinates and session location snapshots are backend-only.
-    match /system/attendanceLocation {
+    match /lecturerLocations/{lecturerId} {
       allow read, write: if false;
     }
 
-    match /system/attendanceSessionPrivate {
+    match /sessionPrivate/{lecturerId} {
       allow read, write: if false;
     }
 
-    match /system/attendanceMaintenance {
+    match /maintenance/{lecturerId} {
       allow read, write: if false;
     }
 
-    // Administrator registry and server-side anti-abuse/audit data are backend-only.
+    match /lecturers/{lecturerId} {
+      allow read, write: if false;
+    }
+
+    // Legacy administrator registry and server-side anti-abuse/audit data are backend-only.
     match /admins/{uid} {
       allow read, write: if false;
     }

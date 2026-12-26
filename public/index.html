@@ -3,16 +3,84 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Federal University Oye-Ekiti Cyber Attendance System">
+  <meta name="description" content="Cyber Attendance System">
   <meta name="theme-color" content="#eef2f7">
-  <title>FEDERAL UNIVERSITY OYE - EKITI CYBER ATTENDANCE</title>
+  <title>CYBER ATTENDANCE</title>
   <link rel="stylesheet" href="./css/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 </head>
 <body>
 
-<div class="box">
-  <h3>FEDERAL UNIVERSITY OYE - EKITI CYBER ATTENDANCE</h3>
+<!-- LECTURER SIGN IN / REGISTRATION / PASSWORD RESET -->
+<div id="loginBox" style="display:none;" class="box">
+  <h3>CYBER ATTENDANCE</h3>
+  <p><strong id="authHeading">Lecturer Sign In</strong></p>
+
+  <form id="authForm" novalidate>
+    <input id="adminEmail"
+           type="email"
+           placeholder="Lecturer Email"
+           autocomplete="username">
+
+    <div id="passwordField" class="admin-password-wrap">
+      <input id="adminPass"
+             type="password"
+             placeholder="Password"
+             autocomplete="current-password">
+      <button id="toggleAdminPassword"
+              type="button"
+              class="password-toggle-btn"
+              aria-label="Show password"
+              aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+    </div>
+
+    <input id="adminPassConfirm"
+           type="password"
+           placeholder="Confirm Password"
+           autocomplete="new-password"
+           hidden>
+
+    <button id="adminLoginBtn" type="submit">Sign In</button>
+  </form>
+
+  <button id="showRegisterBtn" type="button" class="secondary-btn">Create Lecturer Account</button>
+  <button id="showForgotBtn" type="button" class="secondary-btn">Forgot Password</button>
+  <button id="showSignInBtn" type="button" class="secondary-btn" hidden>Back to Sign In</button>
+
+  <p id="loginMsg" aria-live="polite"></p>
+</div>
+
+<!-- AUTHENTICATION POPUP -->
+<div id="adminAuthPopup"
+     class="admin-auth-overlay"
+     aria-hidden="true">
+
+  <div class="admin-auth-card"
+       role="status"
+       aria-live="polite">
+
+    <div id="adminAuthSpinner" class="admin-auth-spinner"></div>
+
+    <div id="adminAuthCheck" class="admin-auth-check" hidden>
+      ✓
+    </div>
+
+    <h3 id="adminAuthTitle">Authenticating...</h3>
+
+    <p id="adminAuthMessage">
+      Please wait while we verify your credentials.
+    </p>
+
+  </div>
+</div>
+
+<div id="attendanceView" class="box" style="display:none;">
+  <h3>CYBER ATTENDANCE</h3>
 
   <p>⏱ Time Left: <span id="timer">05:00</span></p>
   <p id="sessionStatus" aria-live="polite"></p>
@@ -21,6 +89,7 @@
     <small>Scanning opens this page; it does not itself submit or verify attendance.</small>
     <div id="attendanceQrCode" aria-label="QR code for attendance access"></div>
     <small id="attendanceQrUrl"></small>
+    <button id="copyLinkBtn" type="button" class="secondary-btn" hidden>Copy Attendance Link</button>
   </div>
 
   <form id="attendanceForm" novalidate>
@@ -28,15 +97,16 @@
     <input id="matric" placeholder="Matric Number" autocomplete="off">
     <input id="department" placeholder="Department" autocomplete="organization">
     <input id="faculty" placeholder="Faculty" autocomplete="organization">
-    <input id="course" placeholder="Course Code" autocomplete="off">
+    <input id="course" placeholder="Course Code (set by lecturer)" autocomplete="off" readonly>
 
     <button id="btn" type="submit">Review Attendance</button>
   </form>
 
-  <button id="adminSessionBtn" type="button">Open Admin Controls</button>
-  <button id="viewDashboardBtn" type="button">View Attendance</button>
+  <button id="adminSessionBtn" type="button" hidden>Open Attendance Controls</button>
+  <button id="viewDashboardBtn" type="button" hidden>View Attendance</button>
   <section id="adminControls" class="box" style="display:none;">
     <h3>Attendance Controls</h3>
+    <input id="sessionCourse" placeholder="Course Code (e.g. CSC303)" autocomplete="off" aria-label="Course code for this session">
     <label for="attendanceDuration">Attendance duration</label>
     <select id="attendanceDuration">
       <option value="2">2 minutes</option><option value="3">3 minutes</option>
@@ -62,7 +132,7 @@
     </select>
     <button id="saveLocationBtn" type="button">Save Lecture Location</button>
     <button id="refreshLocationBtn" type="button" class="secondary-btn">Reload Saved Location</button>
-    <p id="locationStatus" aria-live="polite">Saved lecture location will appear here after Admin verification.</p>
+    <p id="locationStatus" aria-live="polite">Saved lecture location will appear here after verification.</p>
     <p>The saved location and radius are copied into the next session and remain fixed until that session ends. Changes made during an active session apply only to the next session.</p>
   </section>
 
@@ -95,61 +165,6 @@
   <p id="reviewStatus" aria-live="polite"></p>
 </div>
 
-<!-- LOGIN -->
-<div id="loginBox" style="display:none;" class="box">
-  <h3>Administrator Login</h3>
-
-  <input id="adminEmail"
-         type="email"
-         placeholder="Admin Email"
-         autocomplete="username">
-
-  <div class="admin-password-wrap">
-    <input id="adminPass"
-           type="password"
-           placeholder="Password"
-           autocomplete="current-password">
-    <button id="toggleAdminPassword"
-            type="button"
-            class="password-toggle-btn"
-            aria-label="Show password"
-            aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
-        <circle cx="12" cy="12" r="3"/>
-      </svg>
-    </button>
-  </div>
-
-  <button id="adminLoginBtn" type="button">Enter</button>
-
-  <p id="loginMsg"></p>
-
-<!-- ADMIN AUTHENTICATION POPUP -->
-<div id="adminAuthPopup"
-     class="admin-auth-overlay"
-     aria-hidden="true">
-
-  <div class="admin-auth-card"
-       role="status"
-       aria-live="polite">
-
-    <div id="adminAuthSpinner" class="admin-auth-spinner"></div>
-
-    <div id="adminAuthCheck" class="admin-auth-check" hidden>
-      ✓
-    </div>
-
-    <h3 id="adminAuthTitle">Authenticating...</h3>
-
-    <p id="adminAuthMessage">
-      Please wait while we verify your administrator credentials.
-    </p>
-
-  </div>
-</div>
-</div>
-
 <!-- DASHBOARD -->
 <div id="dashboard" style="display:none;">
   <h3>📊 Attendance Dashboard</h3>
@@ -167,7 +182,7 @@
   <button id="deleteAllBtn" type="button" style="background:red;">
     🗑 Delete All Attendance
   </button>
-  <button id="logoutAdminBtn" type="button" class="secondary-btn">Admin Logout</button>
+  <button id="logoutAdminBtn" type="button" class="secondary-btn">Lecturer Logout</button>
 
   <input id="search" placeholder="Search by Matric" autocomplete="off">
 

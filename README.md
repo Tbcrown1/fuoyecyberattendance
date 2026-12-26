@@ -1,6 +1,22 @@
-# FUOYE CyberAttendance
+# Cyber Attendance
 
-A Firebase-backed attendance application for Federal University Oye-Ekiti. The existing student and administrator workflows are retained while attendance submission, authorization, session timing and location validation are handled by trusted Cloud Functions.
+A Firebase-backed attendance application. The existing student and administrator workflows are retained while attendance submission, authorization, session timing and location validation are handled by trusted Cloud Functions.
+
+## Multi-lecturer workspaces
+
+This section supersedes the single-administrator wording further below.
+
+- The home page shows only lecturer sign-in, registration and password reset. Lecturers verify their email before use.
+- Each lecturer has a private location, radius, session, timer, course code and attendance records.
+- Students use `/?l=<lecturer id>` (link or QR). The course code is fixed by the lecturer and checked by the server.
+- The duplicate rule is per lecturer, matric, course and day. Device and student-profile checks remain system-wide.
+- The `admins` collection is no longer used.
+
+### Deployment
+
+1. Firebase Console > Authentication: enable Email/Password, allow sign-up, and add the Netlify domain to Authorized domains.
+2. `firebase deploy --only functions,firestore`, then publish the frontend on Netlify at the same time.
+3. Register and verify your lecturer account, then from `functions/` run `node scripts/assign-legacy-records.mjs <UID>` to keep existing records.
 
 ## Core behaviour
 

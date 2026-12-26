@@ -1,4 +1,4 @@
-﻿import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -23,6 +23,7 @@ const rules = readFileSync(
 );
 
 let env;
+const verified = { email_verified: true, firebase: { sign_in_provider: "password" } };
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -40,10 +41,10 @@ before(async () => {
     const db = context.firestore();
 
     await setDoc(doc(db, "admins/admin-1"), { enabled: true });
-    await setDoc(doc(db, "attendance/record-1"), { name: "Test Student" });
-    await setDoc(doc(db, "system/attendanceSession"), { active: true });
-    await setDoc(doc(db, "system/attendanceLocation"), { latitude: 6.5 });
-    await setDoc(doc(db, "system/attendanceSessionPrivate"), { latitude: 6.5 });
+    await setDoc(doc(db, "attendance/record-1"), { name: "Test Student", lecturerId: "admin-1" });
+    await setDoc(doc(db, "sessions/admin-1"), { active: true });
+    await setDoc(doc(db, "lecturerLocations/admin-1"), { latitude: 6.5 });
+    await setDoc(doc(db, "sessionPrivate/admin-1"), { latitude: 6.5 });
   });
 });
 
@@ -55,7 +56,7 @@ test("Public countdown document can be read without authentication", async () =>
   const db = env.unauthenticatedContext().firestore();
 
   await assertSucceeds(
-    getDoc(doc(db, "system/attendanceSession"))
+    getDoc(doc(db, "sessions/admin-1"))
   );
 });
 
@@ -63,13 +64,13 @@ test("Public countdown document cannot be written by clients", async () => {
   const db = env.unauthenticatedContext().firestore();
 
   await assertFails(
-    setDoc(doc(db, "system/attendanceSession"), { active: false })
+    setDoc(doc(db, "sessions/admin-1"), { active: false })
   );
 });
 
-test("Only an administrator can read attendance records", async () => {
-  const adminDb = env.authenticatedContext("admin-1").firestore();
-  const userDb = env.authenticatedContext("ordinary-user").firestore();
+test("Only the owning lecturer can read attendance records", async () => {
+  const adminDb = env.authenticatedContext("admin-1", verified).firestore();
+  const userDb = env.authenticatedContext("ordinary-user", verified).firestore();
   const publicDb = env.unauthenticatedContext().firestore();
 
   await assertSucceeds(
@@ -86,7 +87,7 @@ test("Only an administrator can read attendance records", async () => {
 });
 
 test("Even administrators cannot write attendance records directly", async () => {
-  const db = env.authenticatedContext("admin-1").firestore();
+  const db = env.authenticatedContext("admin-1", verified).firestore();
 
   await assertFails(
     setDoc(doc(db, "attendance/new-record"), { name: "Student" })
@@ -108,15 +109,15 @@ test("Private GPS documents are inaccessible to clients", async () => {
 
   for (const db of [adminDb, userDb, publicDb]) {
     await assertFails(
-      getDoc(doc(db, "system/attendanceLocation"))
+      getDoc(doc(db, "lecturerLocations/admin-1"))
     );
 
     await assertFails(
-      getDoc(doc(db, "system/attendanceSessionPrivate"))
+      getDoc(doc(db, "sessionPrivate/admin-1"))
     );
 
     await assertFails(
-      setDoc(doc(db, "system/attendanceLocation"), { latitude: 1 })
+      setDoc(doc(db, "lecturerLocations/admin-1"), { latitude: 1 })
     );
   }
 });

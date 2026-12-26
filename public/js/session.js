@@ -20,13 +20,13 @@ async function syncServerClock() {
   return false;
 }
 
-export function subscribeToAttendanceSession(onChange) {
+export function subscribeToAttendanceSession(lecturerId, onChange) {
   void syncServerClock();
   if (!clockSyncHandle) {
     clockSyncHandle = setInterval(() => { void syncServerClock(); }, 60000);
   }
 
-  return onSnapshot(doc(db, "system", "attendanceSession"), snapshot => {
+  return onSnapshot(doc(db, "sessions", lecturerId), snapshot => {
     currentSession = snapshot.exists() ? snapshot.data() : null;
     onChange?.(currentSession);
   }, error => {
@@ -35,6 +35,8 @@ export function subscribeToAttendanceSession(onChange) {
     onChange?.(null, error);
   });
 }
+
+export function clearSession() { currentSession = null; }
 
 export function getSession() { return currentSession; }
 

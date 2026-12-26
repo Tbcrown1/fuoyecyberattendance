@@ -1,33 +1,38 @@
 import {
   auth, db, functions, signInWithEmailAndPassword, signOut, httpsCallable,
-  collection, onSnapshot
+  collection, onSnapshot, query, where,
+  createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, onAuthStateChanged
 } from "./firebase.js";
-import { normalizeMatric } from "./utils.js";
+import { normalizeMatric, normalizeCourse, isValidCourseCode } from "./utils.js";
+import { subscribeToAttendanceSession, clearSession, isSessionActive } from "./session.js";
+import { showAttendanceLink } from "./qr.js";
 
 let unsubscribeAttendance = null;
+let unsubscribeSession = null;
 let allData = [];
+let authMode = "signin";
 
 const $ = id => document.getElementById(id);
 
 export function initAdmin() {
-  $("adminLoginBtn").addEventListener("click", login);
+  $("authForm").addEventListener("submit", event => {
+    event.preventDefault();
+    if (authMode === "register") register();
+    else if (authMode === "forgot") resetPassword();
+    else login();
+  });
+  $("showRegisterBtn").addEventListener("click", () => setAuthMode("register"));
+  $("showForgotBtn").addEventListener("click", () => setAuthMode("forgot"));
+  $("showSignInBtn").addEventListener("click", () => setAuthMode("signin"));
   $("toggleAdminPassword").addEventListener("click", toggleAdminPasswordVisibility);
   $("viewDashboardBtn").addEventListener("click", openAdminDashboard);
   $("logoutAdminBtn").addEventListener("click", logoutAdmin);
   $("refreshLocationBtn").addEventListener("click", loadLocationSettings);
-  $("adminSessionBtn").addEventListener("click", async () => {
-    if (!auth.currentUser) {
-      $("loginBox").style.display = "block";
-      return;
-    }
-    try {
-      await verifyAdmin();
-      $("adminControls").style.display = "block";
-      $("adminControls").scrollIntoView({ behavior: "smooth", block: "center" });
-    } catch {
-      $("loginBox").style.display = "block";
-    }
+  $("adminSessionBtn").addEventListener("click", () => {
+    $("adminControls").style.display = "block";
+    $("adminControls").scrollIntoView({ behavior: "smooth", block: "center" });
   });
+  $("copyLinkBtn").addEventListener("click", copyAttendanceLink);
   $("deleteAllBtn").addEventListener("click", deleteAllRecords);
   $("deployTimerBtn").addEventListener("click", deployConfiguredSession);
   $("stopAttendanceBtn").addEventListener("click", stopAttendanceSession);
@@ -40,6 +45,141 @@ export function initAdmin() {
     const id = event.target?.dataset?.deleteId;
     if (id) deleteRecord(id);
   });
+
+  // Restore an existing verified sign-in once, otherwise show the sign-in page.
+  const stop = onAuthStateChanged(auth, async user => {
+    stop();
+    if (user?.emailVerified) {
+      try {
+        await verifyAdmin();
+        await openWorkspace();
+        return;
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    $("loginBox").style.display = "block";
+  });
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const titles = { signin: "Lecturer Sign In", register: "Lecturer Registration", forgot: "Reset Password" };
+  const actions = { signin: "Sign In", register: "Register", forgot: "Send Reset Link" };
+  $("authHeading").textContent = titles[mode];
+  $("adminLoginBtn").textContent = actions[mode];
+  $("passwordField").hidden = mode === "forgot";
+  $("adminPassConfirm").hidden = mode !== "register";
+  $("adminPass").autocomplete = mode === "register" ? "new-password" : "current-password";
+  $("showRegisterBtn").hidden = mode !== "signin";
+  $("showForgotBtn").hidden = mode !== "signin";
+  $("showSignInBtn").hidden = mode === "signin";
+  clearPasswords();
+  $("loginMsg").textContent = "";
+}
+
+function clearPasswords() {
+  $("adminPass").value = "";
+  $("adminPass").type = "password";
+  $("adminPassConfirm").value = "";
+  $("toggleAdminPassword").setAttribute("aria-label", "Show password");
+  $("toggleAdminPassword").setAttribute("aria-pressed", "false");
+}
+
+async function register() {
+  const email = $("adminEmail").value.trim();
+  const password = $("adminPass").value;
+  const button = $("adminLoginBtn");
+
+  if (!email || !password) {
+    $("loginMsg").textContent = "Enter your email and a password.";
+    return;
+  }
+  if (password.length < 8) {
+    $("loginMsg").textContent = "Use a password of at least 8 characters.";
+    return;
+  }
+  if (password !== $("adminPassConfirm").value) {
+    $("loginMsg").textContent = "The two passwords do not match.";
+    return;
+  }
+  if (button.disabled) return;
+  button.disabled = true;
+
+  try {
+    const { user } = await createUserWithEmailAndPassword(auth, email, password);
+    await sendEmailVerification(user);
+    await signOut(auth);
+    setAuthMode("signin");
+    $("loginMsg").textContent = "Account created. Open the verification link sent to your email, then sign in.";
+  } catch (error) {
+    console.error("Registration failed:", error);
+    await signOut(auth).catch(() => {});
+    $("loginMsg").textContent = error?.code === "auth/invalid-email"
+      ? "Enter a valid email address."
+      : "Registration failed. If you already have an account, sign in or reset your password.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resetPassword() {
+  const email = $("adminEmail").value.trim();
+  const button = $("adminLoginBtn");
+
+  if (!email) {
+    $("loginMsg").textContent = "Enter your email address.";
+    return;
+  }
+  if (button.disabled) return;
+  button.disabled = true;
+
+  try {
+    await sendPasswordResetEmail(auth, email);
+  } catch (error) {
+    console.error("Password reset failed:", error);
+  } finally {
+    button.disabled = false;
+  }
+  // Same message either way, so the page does not reveal which emails are registered.
+  $("loginMsg").textContent = "If an account exists for that email, a password reset link has been sent.";
+}
+
+function attendanceLink() {
+  const url = new URL(window.location.origin + window.location.pathname);
+  url.searchParams.set("l", auth.currentUser.uid);
+  return url.href;
+}
+
+async function copyAttendanceLink() {
+  try {
+    await navigator.clipboard.writeText(attendanceLink());
+    $("status").textContent = "Attendance link copied.";
+  } catch {
+    $("status").textContent = "Copy the link shown under the QR code.";
+  }
+}
+
+export function showWorkspaceSession(session) {
+  if (!auth.currentUser) return;
+  const active = isSessionActive();
+  $("sessionStatus").textContent = active
+    ? `✅ ATTENDANCE IS ACTIVE · ${session.courseCode}`
+    : "❌ ATTENDANCE IS CLOSED";
+  $("sessionStatus").style.color = active ? "#2ecc71" : "red";
+}
+
+async function openWorkspace() {
+  $("loginBox").style.display = "none";
+  $("attendanceView").style.display = "block";
+  $("dashboard").style.display = "block";
+  $("adminControls").style.display = "block";
+  ["adminSessionBtn", "viewDashboardBtn", "copyLinkBtn"].forEach(id => { $(id).hidden = false; });
+  showAttendanceLink(attendanceLink());
+  unsubscribeSession?.();
+  unsubscribeSession = subscribeToAttendanceSession(auth.currentUser.uid, showWorkspaceSession);
+  await loadLocationSettings();
+  loadData();
 }
 
 function waitForAuthPopup(milliseconds) {
@@ -101,7 +241,7 @@ async function login() {
   const loginButton = $("adminLoginBtn");
 
   if (!email || !password) {
-    $("loginMsg").textContent = "Enter admin email and password.";
+    $("loginMsg").textContent = "Enter your email and password.";
     return;
   }
 
@@ -112,47 +252,46 @@ async function login() {
 
   showAdminAuthPopup(
     "loading",
-    "Please wait while we verify your administrator credentials."
+    "Please wait while we verify your credentials."
   );
 
+  let failureMessage = "Your email or password could not be verified.";
+
   try {
-    await signInWithEmailAndPassword(auth, email, password);
+    const { user } = await signInWithEmailAndPassword(auth, email, password);
+    if (!user.emailVerified) {
+      failureMessage = "Verify your email first. Check your inbox and spam folder for the link.";
+      await sendEmailVerification(user).catch(error => console.warn(error));
+      throw new Error("Email not verified.");
+    }
+    await user.getIdToken(true);
     await verifyAdmin();
 
     showAdminAuthPopup(
       "success",
-      "Your administrator account has been verified successfully."
+      "Your lecturer account has been verified successfully."
     );
 
     await waitForAuthPopup(800);
 
     hideAdminAuthPopup();
-    $("loginBox").style.display = "none";
-    $("dashboard").style.display = "block";
-    $("adminControls").style.display = "block";
     $("loginMsg").textContent = "";
+    clearPasswords();
 
-    await loadLocationSettings();
-    loadData();
+    await openWorkspace();
   } catch (error) {
-    console.error("Administrator login failed:", error);
+    console.error("Lecturer login failed:", error);
 
     await signOut(auth).catch(signOutError => {
-      console.error("Administrator sign-out failed:", signOutError);
+      console.error("Sign-out failed:", signOutError);
     });
 
-    showAdminAuthPopup(
-      "error",
-      "Your credentials or administrator authorization could not be verified."
-    );
+    showAdminAuthPopup("error", failureMessage);
 
     await waitForAuthPopup(1200);
 
     hideAdminAuthPopup();
-    $("dashboard").style.display = "none";
-    $("adminControls").style.display = "none";
-    $("loginBox").style.display = "block";
-    $("loginMsg").textContent = "ACCESS DENIED";
+    $("loginMsg").textContent = failureMessage;
   } finally {
     loginButton.disabled = false;
   }
@@ -162,23 +301,14 @@ async function verifyAdmin() {
 }
 
 async function openAdminDashboard() {
-  if (!auth.currentUser) {
-    $("loginBox").style.display = "block";
-    $("adminEmail").focus();
-    return;
-  }
   try {
     await verifyAdmin();
-    $("loginBox").style.display = "none";
     $("dashboard").style.display = "block";
-    $("adminControls").style.display = "block";
-    await loadLocationSettings();
     loadData();
     $("dashboard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    await signOut(auth).catch(() => {});
-    $("loginBox").style.display = "block";
-    $("loginMsg").textContent = "Administrator verification failed. Please sign in again.";
+    console.error(error);
+    alert("Unable to verify your account. Please sign out and sign in again.");
   }
 }
 
@@ -220,12 +350,15 @@ async function logoutAdmin() {
   $("dashboard").style.display = "none";
   $("adminControls").style.display = "none";
 
-  $("adminPass").value = "";
-  $("adminPass").type = "password";
-
-  const passwordToggle = $("toggleAdminPassword");
-  passwordToggle.setAttribute("aria-label", "Show password");
-  passwordToggle.setAttribute("aria-pressed", "false");
+  unsubscribeSession?.();
+  unsubscribeSession = null;
+  clearSession();
+  $("attendanceView").style.display = "none";
+  ["locationLabel", "locationLat", "locationLon", "sessionCourse", "search"].forEach(id => { $(id).value = ""; });
+  $("locationRadius").value = "20";
+  $("locationStatus").textContent = "Saved lecture location will appear here after verification.";
+  $("status").textContent = "";
+  setAuthMode("signin");
 
   showAdminAuthPopup(
     "success",
@@ -243,7 +376,12 @@ async function logoutAdmin() {
 
 async function deployConfiguredSession() {
   const durationMinutes = Number($("attendanceDuration").value);
-  if (!confirm("Start a new global attendance session using the saved lecture location?")) return;
+  const courseCode = normalizeCourse($("sessionCourse").value);
+  if (!isValidCourseCode(courseCode)) {
+    alert("Enter the course code first, e.g. CSC303 or CSC 303.");
+    return;
+  }
+  if (!confirm(`Start a ${courseCode} attendance session using your saved lecture location?`)) return;
   $("deployTimerBtn").disabled = true;
   try {
     const result = await httpsCallable(functions, "resetAttendanceSession")({ durationMinutes });
@@ -330,14 +468,14 @@ async function loadLocationSettings() {
       : `Saved coordinates found, but the old ${location.radiusMeters} m radius is no longer supported. Select a new radius and save the location before starting attendance.`;
   } catch (error) {
     console.error("Unable to load saved lecture location:", error);
-    $("locationStatus").textContent = "Unable to load saved location. Check administrator access and try again.";
+    $("locationStatus").textContent = "Unable to load saved location. Check your sign-in and try again.";
   }
 }
 
 function loadData() {
   unsubscribeAttendance?.();
 
-  const q = collection(db, "attendance");
+  const q = query(collection(db, "attendance"), where("lecturerId", "==", auth.currentUser.uid));
 
   unsubscribeAttendance = onSnapshot(q, snapshot => {
     allData = snapshot.docs.map(docSnap => ({
@@ -552,7 +690,7 @@ async function exportExcel() {
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.json_to_sheet(rows);
     XLSX.utils.book_append_sheet(workbook, worksheet, "Attendance");
-    XLSX.writeFile(workbook, "FUOYE_Attendance_Report.xlsx");
+    XLSX.writeFile(workbook, "Cyber_Attendance_Report.xlsx");
   } catch (error) {
     console.error(error);
     alert("Unable to export Excel report.");
@@ -576,8 +714,6 @@ async function exportPDF() {
     let y = 10;
 
     pdf.setFontSize(14);
-    pdf.text("FEDERAL UNIVERSITY OYE - EKITI", 10, y);
-    y += 8;
     pdf.text("CYBER ATTENDANCE REPORT", 10, y);
     y += 10;
 
@@ -595,7 +731,7 @@ async function exportPDF() {
       y += 5 * wrapped.length;
     }
 
-    pdf.save("FUOYE_Attendance_Report.pdf");
+    pdf.save("Cyber_Attendance_Report.pdf");
   } catch (error) {
     console.error(error);
     alert("Unable to export PDF report.");

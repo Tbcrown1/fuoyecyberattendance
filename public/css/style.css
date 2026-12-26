@@ -386,3 +386,16 @@ select {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
+
+/* Author styles such as display:flex must not override the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+/* Course code is set by the lecturer and cannot be edited by students. */
+#course[readonly],
+#course:disabled {
+  background: #e5e7eb;
+  color: #4b5563;
+  cursor: not-allowed;
+}

@@ -19,11 +19,19 @@ const DEFAULT_DURATION_MINUTES = 5;
 const ALLOWED_RADII_METERS = new Set([20, 30, 40, 50]);
 const MAX_HISTORY_CHECK = 100;
 
-const sessionRef = db.doc("system/attendanceSession");
-const privateSessionRef = db.doc("system/attendanceSessionPrivate");
-const locationRef = db.doc("system/attendanceLocation");
+// Each lecturer (keyed by Firebase Auth UID) owns an isolated set of documents.
+const sessionDoc = (lecturerId: string) => db.doc(`sessions/${lecturerId}`);
+const privateSessionDoc = (lecturerId: string) => db.doc(`sessionPrivate/${lecturerId}`);
+const locationDoc = (lecturerId: string) => db.doc(`lecturerLocations/${lecturerId}`);
+const maintenanceDoc = (lecturerId: string) => db.doc(`maintenance/${lecturerId}`);
 
-const attendanceMaintenanceRef = db.doc("system/attendanceMaintenance");
+function requireLecturerId(value: unknown): string {
+  // UIDs are case-sensitive, so they are validated but never normalized.
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
+    throw new HttpsError("invalid-argument", "This attendance link is invalid. Ask your lecturer for a new one.");
+  }
+  return value;
+}
 
 function normalize(value: unknown): string {
   return String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
@@ -84,12 +92,13 @@ function isWithinSessionRadius(
   return distanceMeters(latitude, longitude, config.lat, config.lon) <= config.radiusMeters;
 }
 
-async function adminOnly(uid: string | undefined): Promise<void> {
-  if (!uid) throw new HttpsError("unauthenticated", "Administrator login required.");
-  const snapshot = await db.doc(`admins/${uid}`).get();
-  if (!snapshot.exists) {
-    throw new HttpsError("permission-denied", "Administrator access required.");
+// Any signed-in lecturer with a verified email may manage their own workspace only.
+function lecturerOnly(auth: { uid: string; token: Record<string, any> } | undefined): string {
+  if (!auth) throw new HttpsError("unauthenticated", "Lecturer login required.");
+  if (auth.token.email_verified !== true || auth.token.firebase?.sign_in_provider !== "password") {
+    throw new HttpsError("permission-denied", "Verify your email address before using your workspace.");
   }
+  return auth.uid;
 }
 
 function nigeriaDayKey(date: Date): string {
@@ -116,8 +125,19 @@ function addAdminAudit(
   });
 }
 
+// Verifies the lecturer and creates their workspace record on first sign-in.
 export const getAdminStatus = onCall({ enforceAppCheck: true }, async request => {
-  await adminOnly(request.auth?.uid);
+  const uid = lecturerOnly(request.auth);
+  const ref = db.doc(`lecturers/${uid}`);
+  await db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      transaction.create(ref, {
+        email: request.auth!.token.email ?? null,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    }
+  });
   return { admin: true };
 });
 
@@ -128,8 +148,8 @@ export const getAttendanceClock = onCall({ enforceAppCheck: true }, async () => 
 
 // Exact lecture coordinates are returned only to a verified administrator.
 export const getAttendanceAdminSettings = onCall({ enforceAppCheck: true }, async request => {
-  await adminOnly(request.auth?.uid);
-  const snapshot = await locationRef.get();
+  const uid = lecturerOnly(request.auth);
+  const snapshot = await locationDoc(uid).get();
   if (!snapshot.exists) return { location: null };
 
   const location = snapshot.data()!;
@@ -145,8 +165,7 @@ export const getAttendanceAdminSettings = onCall({ enforceAppCheck: true }, asyn
 });
 
 export const updateAttendanceLocation = onCall({ enforceAppCheck: true }, async request => {
-  const uid = request.auth?.uid;
-  await adminOnly(uid);
+  const uid = lecturerOnly(request.auth);
 
   const lat = Number(request.data?.lat);
   const lon = Number(request.data?.lon);
@@ -162,8 +181,8 @@ export const updateAttendanceLocation = onCall({ enforceAppCheck: true }, async 
   }
 
   await db.runTransaction(async transaction => {
-    await transaction.get(locationRef);
-    transaction.set(locationRef, {
+    await transaction.get(locationDoc(uid));
+    transaction.set(locationDoc(uid), {
       lat,
       lon,
       radiusMeters,
@@ -171,7 +190,7 @@ export const updateAttendanceLocation = onCall({ enforceAppCheck: true }, async 
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: uid
     });
-    addAdminAudit(transaction, uid!, "UPDATE_ATTENDANCE_LOCATION", {
+    addAdminAudit(transaction, uid, "UPDATE_ATTENDANCE_LOCATION", {
       label,
       radiusMeters
     });
@@ -181,18 +200,21 @@ export const updateAttendanceLocation = onCall({ enforceAppCheck: true }, async 
 });
 
 export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async request => {
-  const uid = request.auth?.uid;
-  await adminOnly(uid);
+  const uid = lecturerOnly(request.auth);
 
   const durationMinutes = Number(request.data?.durationMinutes ?? DEFAULT_DURATION_MINUTES);
   if (!Number.isInteger(durationMinutes) || durationMinutes < 2 || durationMinutes > 10) {
     throw new HttpsError("invalid-argument", "Attendance duration must be between 2 and 10 minutes.");
   }
 
+  const courseCode = normalizeCourseCode(request.data?.courseCode);
+  const sessionRef = sessionDoc(uid);
+  const privateSessionRef = privateSessionDoc(uid);
+
   const result = await db.runTransaction(async transaction => {
     const [currentSessionSnapshot, locationSnapshot] = await Promise.all([
       transaction.get(sessionRef),
-      transaction.get(locationRef)
+      transaction.get(locationDoc(uid))
     ]);
 
     const now = Timestamp.now();
@@ -228,6 +250,7 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
     transaction.set(sessionRef, {
       active: true,
       sessionId,
+      courseCode,
       startedAt: now,
       expiresAt,
       durationMinutes,
@@ -236,12 +259,14 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
     });
     transaction.set(privateSessionRef, {
       sessionId,
+      courseCode,
       locationConfig,
       createdAt: FieldValue.serverTimestamp()
     });
 
-    addAdminAudit(transaction, uid!, "START_ATTENDANCE_SESSION", {
+    addAdminAudit(transaction, uid, "START_ATTENDANCE_SESSION", {
       sessionId,
+      courseCode,
       durationMinutes,
       locationLabel: locationConfig.label,
       radiusMeters: locationConfig.radiusMeters
@@ -254,8 +279,10 @@ export const resetAttendanceSession = onCall({ enforceAppCheck: true }, async re
 });
 
 export const stopAttendanceSession = onCall({ enforceAppCheck: true }, async request => {
-  const uid = request.auth?.uid;
-  await adminOnly(uid);
+  const uid = lecturerOnly(request.auth);
+
+  const sessionRef = sessionDoc(uid);
+  const privateSessionRef = privateSessionDoc(uid);
 
   const result = await db.runTransaction(async transaction => {
     const snapshot = await transaction.get(sessionRef);
@@ -275,7 +302,7 @@ export const stopAttendanceSession = onCall({ enforceAppCheck: true }, async req
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
     transaction.delete(privateSessionRef);
-    addAdminAudit(transaction, uid!, "STOP_ATTENDANCE_SESSION", {
+    addAdminAudit(transaction, uid, "STOP_ATTENDANCE_SESSION", {
       sessionId: current.sessionId ?? null
     });
 
@@ -287,6 +314,10 @@ export const stopAttendanceSession = onCall({ enforceAppCheck: true }, async req
 
 export const submitAttendance = onCall({ enforceAppCheck: true }, async request => {
   const data = request.data ?? {};
+  const lecturerId = requireLecturerId(data.lecturerId);
+  const sessionRef = sessionDoc(lecturerId);
+  const privateSessionRef = privateSessionDoc(lecturerId);
+  const attendanceMaintenanceRef = maintenanceDoc(lecturerId);
   const name = required(data.name, "Full name");
   const matric = required(data.matric, "Matric number", 50);
   const department = required(data.department, "Department");
@@ -303,25 +334,23 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   }
 
   const dayKey = nigeriaDayKey(new Date());
-  const attendanceId = `${dayKey}__${encodeURIComponent(matric)}__${encodeURIComponent(course)}`;
+  const attendanceId = `${lecturerId}__${dayKey}__${encodeURIComponent(matric)}__${encodeURIComponent(course)}`;
   const attendanceRef = db.doc(`attendance/${attendanceId}`);
   const requestRef = db.doc(`attendanceRequests/${encodeURIComponent(requestId)}`);
   // This durable key is intentionally independent of attendance records so
   // Delete All and individual record deletion cannot reopen a same-day course.
-  const courseKeyId = hashIdentifier(`${dayKey}\n${matric}\n${course}`);
+  const courseKeyId = hashIdentifier(`${lecturerId}\n${dayKey}\n${matric}\n${course}`);
   const courseKeyRef = db.doc(`courseAttendanceKeys/${courseKeyId}`);
   const deviceHash = hashIdentifier(deviceId);
   const matricHash = hashIdentifier(matric);
   const deviceRegistrationRef = db.doc(`deviceRegistrations/${deviceHash}`);
   const studentProfileRef = db.doc(`studentProfiles/${matricHash}`);
-  const legacyAttendanceId = `${dayKey}__${matric}__${course}`.replace(/[^A-Z0-9_:-]/g, "_");
-  const legacyAttendanceRef = db.doc(`attendance/${legacyAttendanceId}`);
-
   const deviceHistoryQuery = db.collection("attendance").where("deviceId", "==", deviceId).limit(MAX_HISTORY_CHECK + 1);
   const matricHistoryQuery = db.collection("attendance")
     .where("matricNormalized", "==", matric)
     .limit(MAX_HISTORY_CHECK + 1);
   const duplicateQuery = db.collection("attendance")
+    .where("lecturerId", "==", lecturerId)
     .where("matricNormalized", "==", matric)
     .where("courseNormalized", "==", course)
     .where("dayKey", "==", dayKey)
@@ -329,6 +358,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
   // Also inspect same-day records so older entries saved as "CSC 303" are
   // treated as duplicates of the canonical "CSC303" code.
   const sameDayMatricQuery = db.collection("attendance")
+    .where("lecturerId", "==", lecturerId)
     .where("matricNormalized", "==", matric)
     .where("dayKey", "==", dayKey);
 
@@ -337,7 +367,6 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       requestSnapshot,
       courseKeySnapshot,
       existingAttendanceSnapshot,
-      legacyAttendanceSnapshot,
       publicSessionSnapshot,
       privateSessionSnapshot,
       deviceRegistrationSnapshot,
@@ -351,7 +380,6 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       transaction.get(requestRef),
       transaction.get(courseKeyRef),
       transaction.get(attendanceRef),
-      transaction.get(legacyAttendanceRef),
       transaction.get(sessionRef),
       transaction.get(privateSessionRef),
       transaction.get(deviceRegistrationRef),
@@ -393,6 +421,11 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       throw new HttpsError("failed-precondition", "The active session has no valid private location configuration. Please contact the administrator.");
     }
 
+    // The course is fixed by the lecturer; students cannot submit a different one.
+    if (privateSession.courseCode !== course) {
+      throw new HttpsError("failed-precondition", "The course code does not match this attendance session. Reload the page.");
+    }
+
     const locationConfig = privateSession.locationConfig;
     if (!isWithinSessionRadius(latitude, longitude, locationConfig)) {
       throw new HttpsError("permission-denied", "You are outside the authorised lecture location radius.");
@@ -401,12 +434,13 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     // A retry with the same request ID is idempotent and cannot create another record.
     if (requestSnapshot.exists) {
       const previous = requestSnapshot.data()!;
-      if (previous.matricNormalized !== matric || previous.courseNormalized !== course) {
+      if (previous.lecturerId !== lecturerId || previous.matricNormalized !== matric || previous.courseNormalized !== course) {
         throw new HttpsError("already-exists", "This request ID has already been used.");
       }
       // Backfill the durable course key for requests created before this update.
       if (!courseKeySnapshot.exists) {
         transaction.create(courseKeyRef, {
+          lecturerId,
           matricNormalized: matric,
           courseNormalized: course,
           dayKey,
@@ -471,11 +505,12 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       lastSeenAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
-    if (courseKeySnapshot.exists || existingAttendanceSnapshot.exists || legacyAttendanceSnapshot.exists || !duplicateSnapshot.empty || legacySameCourseSnapshot) {
+    if (courseKeySnapshot.exists || existingAttendanceSnapshot.exists || !duplicateSnapshot.empty || legacySameCourseSnapshot) {
       const duplicateId = existingAttendanceSnapshot.exists
         ? attendanceId
-        : (duplicateSnapshot.docs[0]?.id ?? legacySameCourseSnapshot?.id ?? legacyAttendanceId);
+        : (duplicateSnapshot.docs[0]?.id ?? legacySameCourseSnapshot?.id ?? attendanceId);
       transaction.set(requestRef, {
+        lecturerId,
         requestId,
         attendanceId: duplicateId,
         matricNormalized: matric,
@@ -486,6 +521,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       });
       if (!courseKeySnapshot.exists) {
         transaction.create(courseKeyRef, {
+          lecturerId,
           matricNormalized: matric,
           courseNormalized: course,
           dayKey,
@@ -497,6 +533,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     }
 
     transaction.set(requestRef, {
+      lecturerId,
       requestId,
       attendanceId,
       matricNormalized: matric,
@@ -506,6 +543,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
       createdAt: FieldValue.serverTimestamp()
     });
     transaction.create(courseKeyRef, {
+      lecturerId,
       matricNormalized: matric,
       courseNormalized: course,
       dayKey,
@@ -514,6 +552,7 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
     });
 
     transaction.set(attendanceRef, {
+      lecturerId,
       name,
       matric,
       matricNormalized: matric,
@@ -542,15 +581,22 @@ export const submitAttendance = onCall({ enforceAppCheck: true }, async request 
 });
 
 export const deleteAttendance = onCall({ enforceAppCheck: true }, async request => {
-  const uid = request.auth?.uid;
-  await adminOnly(uid);
-  const id = required(request.data?.attendanceId, "Attendance ID", 200);
+  const uid = lecturerOnly(request.auth);
+  const id = String(request.data?.attendanceId ?? "").trim();
+  if (!id || id.length > 1000 || id.includes("/")) {
+    throw new HttpsError("invalid-argument", "Attendance ID is required.");
+  }
   const recordRef = db.doc(`attendance/${id}`);
 
   await db.runTransaction(async transaction => {
     const snapshot = await transaction.get(recordRef);
-    if (snapshot.exists) transaction.delete(recordRef);
-    addAdminAudit(transaction, uid!, "DELETE_ATTENDANCE_RECORD", { attendanceId: id });
+    if (snapshot.exists) {
+      if (snapshot.data()?.lecturerId !== uid) {
+        throw new HttpsError("permission-denied", "This record belongs to another lecturer.");
+      }
+      transaction.delete(recordRef);
+    }
+    addAdminAudit(transaction, uid, "DELETE_ATTENDANCE_RECORD", { attendanceId: id });
   });
 
   return { ok: true };
@@ -559,10 +605,10 @@ export const deleteAttendance = onCall({ enforceAppCheck: true }, async request 
 export const deleteAllAttendance = onCall(
   { enforceAppCheck: true, timeoutSeconds: 540 },
   async request => {
-    const uid = request.auth?.uid;
-    await adminOnly(uid);
+    const uid = lecturerOnly(request.auth);
 
     const lockToken = randomUUID();
+    const attendanceMaintenanceRef = maintenanceDoc(uid);
 
     await db.runTransaction(async transaction => {
       const lockSnapshot = await transaction.get(attendanceMaintenanceRef);
@@ -588,6 +634,7 @@ export const deleteAllAttendance = onCall(
     try {
       while (true) {
         let query = db.collection("attendance")
+          .where("lecturerId", "==", uid)
           .orderBy(FieldPath.documentId())
           .limit(450);
 

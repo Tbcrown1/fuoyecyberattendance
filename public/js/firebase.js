@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, doc, collection, query, orderBy, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-import { getAuth, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getFirestore, doc, collection, query, orderBy, onSnapshot, where } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app-check.js";
 
@@ -31,6 +31,7 @@ if (!RECAPTCHA_ENTERPRISE_SITE_KEY.startsWith("REPLACE_")) {
 
 export {
   app, db, auth, functions,
-  doc, collection, query, orderBy, onSnapshot,
-  signInWithEmailAndPassword, signOut, httpsCallable
+  doc, collection, query, orderBy, onSnapshot, where,
+  signInWithEmailAndPassword, signOut, httpsCallable,
+  createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, onAuthStateChanged
 };

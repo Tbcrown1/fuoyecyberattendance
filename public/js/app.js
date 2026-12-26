@@ -1,5 +1,6 @@
 import { httpsCallable, functions } from "./firebase.js";
-import { initAdmin } from "./admin.js";
+import { initAdmin, showWorkspaceSession } from "./admin.js";
+import { showAttendanceLink } from "./qr.js";
 import {
   subscribeToAttendanceSession,
   getSession,
@@ -18,6 +19,9 @@ import {
 } from "./utils.js";
 
 const $ = id => document.getElementById(id);
+
+// A shared link (?l=<lecturer id>) opens the student form; otherwise the lecturer portal.
+const lecturerId = new URLSearchParams(window.location.search).get("l");
 
 const form = $("attendanceForm");
 const btn = $("btn");
@@ -44,6 +48,13 @@ function setInputsEnabled(enabled) {
 
 function updateSessionUI(next) {
   session = next;
+  $("course").value = next?.courseCode || "";
+
+  // Drop a pending review that belongs to an earlier session.
+  if (pendingAttendance && pendingAttendance.sessionId !== next?.sessionId) {
+    hideReview();
+    pendingAttendance = null;
+  }
 
   if (isSessionActive()) {
     sessionStatus.textContent = "✅ ATTENDANCE IS ACTIVE";
@@ -168,6 +179,7 @@ async function reviewAttendance(event) {
 
   pendingAttendance = {
     ...details,
+    sessionId: getSession().sessionId,
     requestId: generateRequestId()
   };
 
@@ -214,6 +226,7 @@ async function finalSubmit() {
     const submit = httpsCallable(functions, "submitAttendance");
 
     const result = await submit({
+      lecturerId,
       name: pendingAttendance.name,
       matric: pendingAttendance.matric,
       department: pendingAttendance.department,
@@ -232,7 +245,7 @@ async function finalSubmit() {
     status.textContent =
       result.data?.message || "ATTENDANCE SUBMITTED SUCCESSFULLY";
 
-    ["name", "matric", "department", "faculty", "course"]
+    ["name", "matric", "department", "faculty"]
       .forEach(id => {
         $(id).value = "";
       });
@@ -263,28 +276,22 @@ form.addEventListener("submit", reviewAttendance);
 editAttendanceBtn.addEventListener("click", editAttendance);
 finalSubmitBtn.addEventListener("click", finalSubmit);
 
-initAdmin();
-
-subscribeToAttendanceSession(next => {
-  session = next;
-  updateSessionUI(next);
-});
-
 startTimer(timer, () => {
-  updateSessionUI(getSession());
+  if (lecturerId) updateSessionUI(getSession());
+  else showWorkspaceSession(getSession());
 });
 
-const qrContainer = $("attendanceQrCode");
-const qrUrl = $("attendanceQrUrl");
-if (qrContainer && qrUrl) {
-  const attendanceUrl = window.location.origin + window.location.pathname;
-  qrUrl.textContent = attendanceUrl;
-  const drawQr = () => {
-    if (window.QRCode && !qrContainer.dataset.generated) {
-      new window.QRCode(qrContainer, { text: attendanceUrl, width: 160, height: 160 });
-      qrContainer.dataset.generated = "true";
-    }
-  };
-  drawQr();
-  window.addEventListener("load", drawQr, { once: true });
+if (lecturerId) {
+  $("attendanceView").style.display = "block";
+  setInputsEnabled(false);
+  if (/^[A-Za-z0-9_-]{1,128}$/.test(lecturerId)) {
+    subscribeToAttendanceSession(lecturerId, updateSessionUI);
+    showAttendanceLink(window.location.href);
+  } else {
+    status.textContent = "❌ This attendance link is invalid. Ask your lecturer for a new one.";
+    $("attendanceQr").hidden = true;
+  }
+} else {
+  form.hidden = true;
+  initAdmin();
 }
